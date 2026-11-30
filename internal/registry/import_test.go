@@ -94,3 +94,19 @@ func TestImportMissingBlobLeavesTag(t *testing.T) {
 }
 
 func digestOf(s string) digest.Digest { return digest.Digest(s) }
+
+func TestReposListsImportedAndPushed(t *testing.T) {
+	r := newTestReg(t)
+	ctx := context.Background()
+	pushImage(t, r.Srv.URL, "dnfrepo/dnfrepo", "dev", "ci", "ptok")
+	for i, n := range []string{"11notes/kms", "alexta69/metube", "bitnami/postgresql"} {
+		blobs, man := stagedImage(t, t.TempDir(), string(rune('a'+i)))
+		if _, err := r.Reg.Import(ctx, n, blobs, []ImportManifest{man}, []string{"latest"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := r.Reg.Repos(ctx)
+	if err != nil || !eq(got, []string{"11notes/kms", "alexta69/metube", "bitnami/postgresql", "dnfrepo/dnfrepo"}) {
+		t.Fatalf("%v %v", got, err)
+	}
+}

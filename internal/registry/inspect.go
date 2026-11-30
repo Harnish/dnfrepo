@@ -52,10 +52,16 @@ func (r *Registry) Repos(ctx context.Context) ([]string, error) {
 	if !ok {
 		return nil, fmt.Errorf("registry namespace cannot enumerate")
 	}
-	var names []string
-	err := en.Enumerate(ctx, func(n string) error { names = append(names, n); return nil })
+	// Only a missing root means "no images"; a not-found partway through the walk is a
+	// storage fault (e.g. a flaky NFS mount) and must not read as an empty registry.
 	var nf driver.PathNotFoundError
-	if err != nil && !errors.As(err, &nf) {
+	if _, err := r.drv.Stat(ctx, "/docker/registry/v2/repositories"); errors.As(err, &nf) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	var names []string
+	if err := en.Enumerate(ctx, func(n string) error { names = append(names, n); return nil }); err != nil {
 		return nil, err
 	}
 	sort.Strings(names)

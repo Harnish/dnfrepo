@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/distribution/distribution/v3"
+	"github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/distribution/reference"
 	digest "github.com/opencontainers/go-digest"
 )
@@ -141,5 +143,31 @@ func TestDeleteTagRefusedWhileGateClosedAndRejectsPathTags(t *testing.T) {
 	}
 	if err := r.Reg.DeleteTag(ctx, "app", "v1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// brokenWalk lists "a", then fails partway through the way a storage hiccup does.
+type brokenWalk struct{ distribution.Namespace }
+
+func (brokenWalk) Enumerate(ctx context.Context, f func(string) error) error {
+	if err := f("a"); err != nil {
+		return err
+	}
+	return driver.PathNotFoundError{Path: "/docker/registry/v2/repositories/b"}
+}
+
+func TestReposReportsAWalkThatFailsPartway(t *testing.T) {
+	r := newTestReg(t)
+	pushImage(t, r.Srv.URL, "a", "v1", "ci", "ptok")
+	r.Reg.ns = brokenWalk{r.Reg.ns}
+	if got, err := r.Reg.Repos(context.Background()); err == nil {
+		t.Fatalf("want an error, got %v", got)
+	}
+}
+
+func TestReposEmptyStorageIsNoImages(t *testing.T) {
+	got, err := newTestReg(t).Reg.Repos(context.Background())
+	if err != nil || len(got) != 0 {
+		t.Fatalf("%v %v", got, err)
 	}
 }
