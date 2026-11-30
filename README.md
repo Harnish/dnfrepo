@@ -43,7 +43,7 @@ A self-hosted package server for a homelab or small team. One Go binary (plus Po
 
 | | |
 |---|---|
-| ![Login page with the feature summary beside the sign-in form](docs/screenshots/login.jpg) | ![Repo list with the new-repo form and the version footer](docs/screenshots/repos.jpg) |
+| ![Login page with the feature summary beside the sign-in form](docs/screenshots/login.jpg) | ![Repo list with disk usage per repo and the new-repo form](docs/screenshots/repos.jpg) |
 | Login page | Repos, with the version footer |
 | ![Packages tab sorted by date added](docs/screenshots/packages.jpg) | ![Sources tab with GitHub release sources](docs/screenshots/sources.jpg) |
 | Packages: sortable columns (here by date added), filter, paging | Sources: GitHub releases, checked every 24 h |
