@@ -43,12 +43,14 @@ A self-hosted package server for a homelab or small team. One Go binary (plus Po
 
 | | |
 |---|---|
-| ![Repo list with the new-repo form](docs/screenshots/repos.jpg) | ![Packages tab sorted by size, with filter box](docs/screenshots/packages.jpg) |
-| Repos | Packages: sortable columns, filter, paging |
-| ![Sources tab filtered to one owner](docs/screenshots/sources.jpg) | ![Activity log for a repo](docs/screenshots/activity.jpg) |
-| Sources: GitHub and Plex, filtered | Activity |
-| ![Container registry page](docs/screenshots/registry.jpg) | |
-| Container registry | |
+| ![Login page with the feature summary beside the sign-in form](docs/screenshots/login.jpg) | ![Repo list with the new-repo form and the version footer](docs/screenshots/repos.jpg) |
+| Login page | Repos, with the version footer |
+| ![Packages tab sorted by date added](docs/screenshots/packages.jpg) | ![Sources tab with GitHub release sources](docs/screenshots/sources.jpg) |
+| Packages: sortable columns (here by date added), filter, paging | Sources: GitHub releases, checked every 24 h |
+| ![Activity log for a repo](docs/screenshots/activity.jpg) | ![Container registry image mirrors](docs/screenshots/registry.jpg) |
+| Activity | Container registry: image mirrors |
+| ![Packages tab on a phone, one card per package](docs/screenshots/mobile.jpg) | |
+| On a phone: one card per row | |
 
 ## Run
 
