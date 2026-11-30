@@ -47,8 +47,8 @@ A self-hosted package server for a homelab or small team. One Go binary (plus Po
 | Login page | Repos, with the version footer |
 | ![Packages tab sorted by date added](docs/screenshots/packages.jpg) | ![Sources tab with GitHub release sources](docs/screenshots/sources.jpg) |
 | Packages: sortable columns (here by date added), filter, paging | Sources: GitHub releases, checked every 24 h |
-| ![Activity log for a repo](docs/screenshots/activity.jpg) | ![Container registry image mirrors](docs/screenshots/registry.jpg) |
-| Activity | Container registry: image mirrors |
+| ![Activity log for a repo](docs/screenshots/activity.jpg) | ![Container registry images with per-image access](docs/screenshots/registry.jpg) |
+| Activity | Container registry: images, Listed, pull access |
 | ![Packages tab on a phone, one card per package](docs/screenshots/mobile.jpg) | |
 | On a phone: one card per row | |
 
