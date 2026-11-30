@@ -65,7 +65,7 @@ func call(h http.Handler, method, path string, e *env, csrf bool) *httptest.Resp
 
 var adminRoutes = []struct{ method, path string }{
 	{"GET", "/api/auth/me"}, {"POST", "/api/auth/logout"}, {"GET", "/api/auth/tokens"}, {"POST", "/api/auth/tokens"}, {"DELETE", "/api/auth/tokens/1"},
-	{"GET", "/api/repos"}, {"POST", "/api/repos"}, {"GET", "/api/repos/dev"}, {"PATCH", "/api/repos/dev"},
+	{"GET", "/api/repos"}, {"GET", "/api/usage"}, {"POST", "/api/repos"}, {"GET", "/api/repos/dev"}, {"PATCH", "/api/repos/dev"},
 	{"DELETE", "/api/repos/dev"}, {"PUT", "/api/repos/dev/ips"}, {"PUT", "/api/repos/dev/previous"},
 	{"GET", "/api/repos/dev/users"}, {"PUT", "/api/repos/dev/users"},
 	{"GET", "/api/repo-users"}, {"POST", "/api/repo-users"}, {"DELETE", "/api/repo-users/1"},

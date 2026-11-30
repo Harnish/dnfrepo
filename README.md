@@ -216,4 +216,5 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `GET /api/public/registry/repos`, `GET /api/public/registry/repo?name=` | public, read-only list of Listed images (no auth) |
 | `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect` | registry image mirrors (see docs/api.md) |
 | `GET /api/version` | running version and build, e.g. `{"version":"v1.4.0 (build 27ac652)"}` |
+| `GET /api/usage` | bytes per repo and how much is hardlinked (deduped), plus the total and its real on-disk size |
 | `GET /gpg.key`, `GET /healthz` | instance signing key; health check |

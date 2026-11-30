@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { api, Kind, Mode, Repo } from '../api'
+import { api, fmtSize, Kind, Mode, Repo, Usage } from '../api'
 
 // chains: each head (no previous) followed by its successors
 function chains(repos: Repo[]): Repo[][] {
@@ -17,9 +17,10 @@ export default function Repos() {
   const nav = useNavigate()
   const [mirror, setMirror] = useState(false)
   const [err, setErr] = useState('')
+  const [usage, setUsage] = useState<Usage>()
   const [f, setF] = useState({ slug: '', name: '', mode: 'public' as Mode, previous: '', kind: 'rpm' as Kind, suite: '', components: 'main', arches: 'amd64 arm64' })
   const load = useCallback(() => api.repos().then(setRepos).catch((x) => setErr(x.message)), [])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load(); api.usage().then(setUsage).catch(() => {}) }, [load])
 
   const hasNext = new Set(repos.map((r) => r.previous).filter(Boolean))
   const tails = repos.filter((r) => !hasNext.has(r.slug) && r.kind === f.kind) // a chain never mixes rpm and deb
@@ -44,12 +45,16 @@ export default function Repos() {
     <>
       <h1>Repos</h1>
       {err && <p className="error">{err}</p>}
+      {usage && usage.total.bytes > 0 && (
+        <p className="muted">{fmtSize(usage.total.disk)} on disk for {fmtSize(usage.total.bytes)} of files; dedup saves {fmtSize(usage.total.bytes - usage.total.disk)}.</p>
+      )}
       {chains(repos).map((c) => (
         <div className="card chain" key={c[0].slug}>
           {c.map((r, i) => (
             <span key={r.slug}>
               {i > 0 && <span className="arrow"> → </span>}
               <Link to={`/repos/${r.slug}`}>{r.name}</Link> <span className={`badge ${r.mode}`}>{r.mode}</span>{r.kind === 'deb' && <> <span className="badge">deb</span></>}
+              {usage?.repos[r.slug] && <span className="small muted"> {fmtSize(usage.repos[r.slug].bytes)}{usage.repos[r.slug].deduped > 0 && `, ${fmtSize(usage.repos[r.slug].deduped)} deduped`}</span>}
             </span>
           ))}
         </div>

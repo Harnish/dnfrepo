@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"dnfrepo/internal/publish"
 	"dnfrepo/internal/store"
 )
 
@@ -95,6 +96,23 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			out = append(out, j)
 		}
 		writeJSON(w, 200, out)
+	})
+	mux.HandleFunc("GET /api/usage", func(w http.ResponseWriter, r *http.Request) {
+		repos, err := a.Store.ListRepos(r.Context())
+		if err != nil {
+			a.storeErr(w, err)
+			return
+		}
+		dirs := map[string]string{}
+		for _, rp := range repos {
+			dirs[rp.Slug] = filepath.Join(a.DataDir, "repos", rp.Slug)
+		}
+		per, total, err := publish.DiskUsage(dirs)
+		if err != nil {
+			errJSON(w, 500, "internal error")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"repos": per, "total": total})
 	})
 	mux.HandleFunc("POST /api/repos", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {

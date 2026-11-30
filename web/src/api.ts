@@ -7,6 +7,8 @@ export class ApiError extends Error {
 export type Mode = 'public' | 'ips' | 'users'
 export type Kind = 'rpm' | 'deb'
 export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; suite?: string; components?: string[]; arches?: string[] }
+/** bytes: all files; deduped: the part hardlinked to another file. total.disk counts each file once. */
+export interface Usage { repos: Record<string, { bytes: number; deduped: number }>; total: { bytes: number; disk: number } }
 export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null }
 export interface Source { id: number; kind: 'github' | 'plex'; spec: string; last_run: string | null; last_status: string; last_error: string }
 export interface RepoUser { id: number; name: string; revoked: boolean }
@@ -64,6 +66,7 @@ export const api = {
   logout: () => req<unknown>('POST', '/api/auth/logout'),
 
   repos: () => req<Repo[]>('GET', '/api/repos'),
+  usage: () => req<Usage>('GET', '/api/usage'),
   createRepo: (r: { slug: string; name: string; mode: Mode; previous?: string; kind?: Kind; suite?: string; components?: string[]; arches?: string[] }) => req<Repo>('POST', '/api/repos', r),
   updateRepo: (slug: string, r: { name?: string; mode?: Mode }) => req<unknown>('PATCH', `/api/repos/${e(slug)}`, r),
   deleteRepo: (slug: string) => req<unknown>('DELETE', `/api/repos/${e(slug)}`),
