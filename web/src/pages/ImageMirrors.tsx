@@ -1,6 +1,9 @@
-import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import { defaultLocalName, type ImageMirror } from '../registry'
+
+/** An image reference that wraps only after '/' or ':', never mid-name. */
+const Ref = ({ s }: { s: string }) => <>{s.split(/(?<=[/:])/).map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{p}</Fragment>)}</>
 
 const blank = { upstream: '', local: '', localTouched: false, keep: 3, username: '', token: '' }
 
@@ -67,12 +70,12 @@ export default function ImageMirrors({ onChanged }: { onChanged: () => void }) {
         <tbody>
           {rows.map((m) => (
             <tr key={m.id}>
-              <td>{m.upstream}:{m.tag}{m.has_credentials && <span className="badge"> credentials</span>}</td>
-              <td>{m.local_name}:{m.tag}</td>
+              <td className="ww"><Ref s={`${m.upstream}:${m.tag}`} />{m.has_credentials && <span className="badge"> credentials</span>}</td>
+              <td className="ww"><Ref s={`${m.local_name}:${m.tag}`} /></td>
               <td className="ww">{m.platforms.length ? m.platforms.join(', ') : 'all'}</td>
               <td className="nw">{m.keep}</td>
               <td className="nw">{m.last_run ? new Date(m.last_run).toLocaleString() : 'never'}</td>
-              <td className="ww">{m.last_status || '—'}{m.last_error && <span className="error"> {m.last_error}</span>}{m.upstream_digest && <div className="muted"><code>{m.upstream_digest.slice(7, 19)}</code></div>}</td>
+              <td className="ww">{m.last_status || '—'}{m.last_error && <span className="error"> {m.last_error}</span>}{m.upstream_digest && <div className="muted"><code className="nw">{m.upstream_digest.slice(7, 19)}</code></div>}</td>
               <td className="nw">
                 <button onClick={() => run(async () => { await api.runImageMirror(m.id); later() }, 'Check started.')}>Check now</button>{' '}
                 <button onClick={() => edit(m)}>Edit</button>{' '}
