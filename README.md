@@ -217,4 +217,5 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect` | registry image mirrors (see docs/api.md) |
 | `GET /api/version` | running version and build, e.g. `{"version":"v1.4.0 (build 27ac652)"}` |
 | `GET /api/usage` | bytes per repo and how much is hardlinked (deduped), plus the total and its real on-disk size |
-| `GET /gpg.key`, `GET /healthz` | instance signing key; health check |
+| `GET /gpg.key`, `GET /healthz` | instance signing key; liveness check (always `ok` while the process runs) |
+| `GET /readyz` | readiness check: 503 when `DATA_DIR` can't be written within 2 s (e.g. the NFS server is down); use it for the readiness probe, not liveness |

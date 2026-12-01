@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"io/fs"
+	"log"
 	"net/http"
 	"path"
 	"strings"
@@ -17,11 +19,12 @@ type Deps struct {
 	Packages  *Packages
 	Sources   *Sources
 	Mirrors   *Mirrors
-	Registry  *RegistryAPI // nil unless the registry is enabled
-	V2        http.Handler // registry /v2/ API; nil unless the registry is enabled
-	Serve     http.Handler // serve.Handler: /r/... and /gpg.key
-	Static    fs.FS        // built React app (index.html at root)
-	Version   string       // build version shown to admins
+	Registry  *RegistryAPI                // nil unless the registry is enabled
+	V2        http.Handler                // registry /v2/ API; nil unless the registry is enabled
+	Serve     http.Handler                // serve.Handler: /r/... and /gpg.key
+	Static    fs.FS                       // built React app (index.html at root)
+	Version   string                      // build version shown to admins
+	Ready     func(context.Context) error // readiness check for /readyz; nil means always ready
 }
 
 // Router mounts: /healthz; public OIDC login endpoints; admin API behind session + CSRF
@@ -29,6 +32,18 @@ type Deps struct {
 func Router(d Deps) http.Handler {
 	top := http.NewServeMux()
 	top.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("ok")) })
+	// /readyz also checks storage; it is for the readiness probe only, so a dead NAS takes the
+	// pod out of service without liveness restarting it in a loop.
+	top.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		if d.Ready != nil {
+			if err := d.Ready(r.Context()); err != nil {
+				log.Printf("readyz: %v", err)
+				http.Error(w, "storage unavailable", 503)
+				return
+			}
+		}
+		w.Write([]byte("ok"))
+	})
 
 	public := http.NewServeMux()
 	d.Admin.PublicRoutes(public)

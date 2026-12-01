@@ -130,6 +130,7 @@ func main() {
 			BaseURL: cfg.BaseURL, Trusted: cfg.TrustedProxies, Fetch: syncer.Fetch}),
 		Static:  web.Dist(),
 		Version: fmt.Sprintf("%s (build %s)", Version, Build),
+		Ready:   api.StorageCheck(cfg.DataDir, 2*time.Second),
 	})
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}
