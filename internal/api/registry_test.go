@@ -21,6 +21,7 @@ type regEnv struct {
 	pub *http.ServeMux
 	Srv *httptest.Server
 	Tok string // push token secret, user "ci"
+	Reg *registry.Registry
 }
 
 func newRegEnv(t *testing.T) *regEnv {
@@ -41,7 +42,7 @@ func newRegEnv(t *testing.T) *regEnv {
 	a.Routes(e.Mux)
 	pub := http.NewServeMux()
 	a.PublicRoutes(pub)
-	return &regEnv{env: e, pub: pub, Srv: srv, Tok: tok}
+	return &regEnv{env: e, pub: pub, Srv: srv, Tok: tok, Reg: reg}
 }
 
 func (r *regEnv) push(t *testing.T, repo, tag string) {

@@ -48,7 +48,7 @@ func newMirrorEnv(t *testing.T, withKey bool) *regEnv {
 	if withKey {
 		box, _ = secretbox.New("test-secret-key-test-secret-key!")
 	}
-	m := &imagemirror.Mirrors{Store: r.St, Box: box, StagingDir: t.TempDir(), Scheme: "http"}
+	m := &imagemirror.Mirrors{Store: r.St, Reg: r.Reg, Box: box, StagingDir: t.TempDir(), Scheme: "http"} // runs start detached on create
 	a := &RegistryAPI{Store: r.St, Mirrors: m, Actor: func(*http.Request) string { return "admin@x.org" }}
 	a.mirrorRoutes(r.Mux)
 	return r
