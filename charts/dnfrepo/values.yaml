@@ -26,6 +26,12 @@ secrets:
   secretKey: { name: "", key: SECRET_KEY }
 
 extraEnv: []         # extra container env entries (full k8s env syntax)
+# Security scanning: the scanner CLI must be in the image (build FROM dnfrepo) or mounted, e.g.
+# extraEnv:
+#   - { name: SCAN_COMMAND, value: "jf scan {file} --fail=true" }
+#   - { name: JF_URL, value: https://example.jfrog.io }
+#   - name: JF_ACCESS_TOKEN
+#     valueFrom: { secretKeyRef: { name: jfrog, key: token } }
 
 persistence:
   size: 20Gi

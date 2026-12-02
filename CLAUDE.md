@@ -1,6 +1,6 @@
 # dnfrepo
 
-Go web service managing signed dnf/yum repos, with a React admin UI. Features, env vars, API table, client setup: `README.md`. Design (intent, anti-goals): `docs/superpowers/specs/2026-10-30-dnfrepo-design.md`. Original task plan: `docs/superpowers/plans/2026-10-30-dnfrepo.md`.
+Go web service managing signed dnf/yum repos, with a React admin UI. Features, env vars, API table, client setup: `README.md`. Design (intent, anti-goals): `docs/superpowers/specs/2026-10-30-dnfrepo-design.md`, per-feature specs beside it. Original task plan: `docs/superpowers/plans/2026-10-30-dnfrepo.md`.
 
 ## Commands
 

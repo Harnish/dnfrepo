@@ -138,7 +138,7 @@ Helm: `registry.enabled=true`, plus `registry.host` and `registry.hostPath` (or 
 
 ## Security scanning
 
-dnfrepo runs your scanner as a command and records what it says; it has no built-in vulnerability database. Set `SCAN_COMMAND` for packages and/or `IMAGE_SCAN_COMMAND` for container images. The scanner CLI must be inside the container: build an image `FROM` dnfrepo that adds it, or mount it in. Pass its server URL and token through environment variables; dnfrepo never stores them.
+dnfrepo runs your scanner as a command and records what it says; it has no built-in vulnerability database. Set `SCAN_COMMAND` for packages and/or `IMAGE_SCAN_COMMAND` for container images. The scanner CLI must be inside the container: build an image `FROM` dnfrepo that adds it, or mount it in. Pass its server URL and token through environment variables; dnfrepo never stores them. Helm: add these with `extraEnv` (commented example in `charts/dnfrepo/values.yaml`). API: [docs/api.md](docs/api.md#security-scanning); design: [docs/superpowers/specs/2026-12-01-security-scanning-design.md](docs/superpowers/specs/2026-12-01-security-scanning-design.md).
 
 - **When:** every package that enters a repo (upload, GitHub/Plex source, mirror sync, cache fill) and every image tag that is pushed or mirrored is queued and scanned in the background, one at a time. Results are kept per content digest, so a promoted copy shares its result and identical content is scanned once. **Rescan** (per package, per repo, per tag) re-checks it, e.g. after new CVEs are published.
 - **Result:** exit 0 is *passed*, any other exit is *findings*, and a scanner that can't start or times out is *scan error*. The last 64 KiB of output is shown in the UI (click the badge).
@@ -224,7 +224,7 @@ Requires `createrepo_c` on `PATH` for the publish tests and for running the serv
 
 ## API
 
-Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, created on the API tokens page). Full reference for upload, delete and promote, with examples and error codes: [docs/api.md](docs/api.md). The admin UI uses the session cookie instead, and its state-changing requests need the header `X-Requested-With: dnfrepo`. Public routes: `GET /api/auth/methods`, `GET /api/auth/oidc/login` and `/callback`, `POST /api/auth/local`.
+Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, created on the API tokens page). Full reference for upload, delete, promote, mirrors and scanning, with examples and error codes: [docs/api.md](docs/api.md). The admin UI uses the session cookie instead, and its state-changing requests need the header `X-Requested-With: dnfrepo`. Public routes: `GET /api/auth/methods`, `GET /api/auth/oidc/login` and `/callback`, `POST /api/auth/local`.
 
 | | |
 |---|---|

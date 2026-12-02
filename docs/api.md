@@ -47,12 +47,13 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -F file=@foo-1.0-1.x86_64.rpm "$BASE
 | 404 | repo not found |
 | 409 | repo is not a first stage, or a file with that name already exists |
 | 413 | file larger than `MAX_UPLOAD_BYTES` |
+| 422 | the repo blocks ingest on scan and the file did not pass (body names the result) |
 
 Metadata is rebuilt and signed before the response returns. Retention is applied afterwards.
 
 ### List: `GET /api/repos/{slug}/packages`
 
-`200`: array of the objects above.
+`200`: array of the objects above, each with `scan`: `pending`, `pass`, `fail`, `error`, or `""` when never scanned (always `""` while scanning is off).
 
 ### Delete: `DELETE /api/repos/{slug}/packages/{filename}`
 
@@ -81,7 +82,7 @@ curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' 
 |---|---|
 | 400 | `filenames` empty, or a bad filename |
 | 404 | repo or a named file not found |
-| 409 | repo has no next stage, or the next stage already has a *different* file with that name (nothing is promoted) |
+| 409 | repo has no next stage, the next stage already has a *different* file with that name, or the next stage blocks promotion on scan and a package has not passed (the body names them; unscanned ones are queued). Nothing is promoted |
 
 **By batch**: send `{"batch":12}` instead of `filenames` to promote every package in `{slug}` that came from sync batch 12 (promoted packages keep their batch, so the same id works in later stages). Give exactly one of the two (`400` otherwise); `404` if the batch has no packages in this repo.
 
@@ -138,6 +139,20 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" "$BASE/api/repos/el9/mirror/
 
 Replaces identical rpm files (same sha256 and size) across all repos with hardlinks to one copy. Both files are re-hashed from disk first; the swap is an atomic rename, so readers never see a missing file. `200 {"linked":3,"bytes_saved":18219,"skipped":0}`. `skipped` counts duplicates left alone (file missing, content mismatch, or on another filesystem). No metadata rebuild is needed. Each affected repo gets a `deduped` audit event. Works whether or not `DEDUP` is set.
 
+## Security scanning
+
+Off unless `SCAN_COMMAND` (packages) or `IMAGE_SCAN_COMMAND` (images) is set; see the README. Results are keyed by content digest, `sha256:<hex>` of the package file or the image manifest.
+
+| | |
+|---|---|
+| `GET /api/scan` | `{"packages":true,"images":false}`: which kinds are scanned |
+| `GET /api/scans/{digest}` | `{"digest":"sha256:…","kind":"package","image":"","status":"fail","output":"…","scanned_at":"…"}`; `image` is the repo name for images; `output` is the last 64 KiB. `404` when never scanned |
+| `POST /api/repos/{slug}/scan` | queue every package in the repo, or one with `{"filename":"…"}`. `409` when package scanning is off |
+| `POST /api/registry/scan?name=&tag=` | queue an image tag. `404` unknown tag, `409` when image scanning is off |
+| `PATCH /api/repos/{slug}` `{"scan_block_ingest":true,"scan_block_promotion":false}` | per-repo blocking. Ingest applies to first stages (scan before placement); promotion applies to later stages (only `pass` enters) |
+
+Image tags in `GET /api/registry/repo` carry the same `scan` field as packages. Blocked mirror syncs and cache fills skip the package and log `scan-rejected` in the repo's activity.
+
 ## Tokens (browser session only)
 
 | | |
@@ -161,7 +176,7 @@ Admin session or API token. Credentials are write-only: responses carry `has_cre
 
 ## Other endpoints
 
-See the table in the README. All need the same authentication, except `GET /api/auth/methods`, `GET /api/auth/oidc/*` and `POST /api/auth/local`.
+`GET /api/usage` returns bytes per repo, how much of it is hardlinked (deduped), and the total with its real on-disk size. `GET /healthz` (liveness) and `GET /readyz` (503 when `DATA_DIR` can't be written within 2 s) need no authentication. For the rest see the table in the README. All need the same authentication, except `GET /api/auth/methods`, `GET /api/auth/oidc/*` and `POST /api/auth/local`.
 
 ## CI example
 

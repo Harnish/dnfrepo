@@ -15,3 +15,11 @@ Show what a sync would add (and its size) before downloading or publishing anyth
 ## Mirror: failover across metalink URLs
 
 A metalink or mirrorlist is resolved once to its first URL at save time. Try the other URLs when that one fails.
+
+## Scanning: block images
+
+Image scans are recorded only. Blocking would mean refusing a manifest PUT (or an image-mirror import) until its scan passes, inside the embedded registry's write path.
+
+## Scanning: stop re-downloading rejected mirror packages
+
+A mirror that blocks ingest downloads a scan-rejected package again on every sync (the cached `fail` result skips the rescan). Skip known-failed digests at plan time.
