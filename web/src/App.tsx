@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
-import { api, setUnauthorizedHandler } from './api'
+import { api, GitHubStatus, setUnauthorizedHandler } from './api'
+import { needsGitHubToken } from './github'
 import Login from './pages/Login'
 import Repos from './pages/Repos'
 import RepoDetail from './pages/RepoDetail'
@@ -11,6 +12,7 @@ import Registry from './pages/Registry'
 import RegistryRepo from './pages/RegistryRepo'
 import PushTokens from './pages/PushTokens'
 import RegistryPublic from './pages/RegistryPublic'
+import { GitHubTokenBanner } from './pages/GitHubToken'
 import { isOpenPath } from './registry'
 
 export default function App() {
@@ -19,6 +21,7 @@ export default function App() {
   const [email, setEmail] = useState<string | null>(null)
   const [checked, setChecked] = useState(false)
   const [version, setVersion] = useState('')
+  const [github, setGitHub] = useState<GitHubStatus | null>(null)
   const open = isOpenPath(loc.pathname)
 
   useEffect(() => {
@@ -32,6 +35,10 @@ export default function App() {
   useEffect(() => {
     if (email) api.version().then((v) => setVersion(v.version)).catch(() => {})
   }, [email])
+
+  useEffect(() => {
+    if (email && !open) api.githubStatus().then(setGitHub).catch(() => {})
+  }, [email, open, loc.pathname])
 
   if (!checked) return <p className="muted pad">Loading…</p>
   if (!email && !open) return <Navigate to="/login" replace />
@@ -55,6 +62,7 @@ export default function App() {
         </header>
       )}
       <main>
+        {email && !open && github && needsGitHubToken(github) && <GitHubTokenBanner count={github.rate_limited} />}
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/browse/registry" element={<RegistryPublic />} />

@@ -1,3 +1,5 @@
+import { githubTokenSteps } from './GitHubToken'
+
 const o = location.origin
 
 const terms: [string, string][] = [
@@ -40,6 +42,7 @@ const flows: { id: string; title: string; steps: React.ReactNode[] }[] = [
     <>Open the repo (it must be a first stage). Use <em>Upload rpm</em> to add a file, or add a <em>Source</em> (GitHub <code>owner/name</code> or Plex); it is checked right away, and <em>Check now</em> re-checks it.</>,
     <>The package appears under <em>Packages</em> and the repo metadata is rebuilt and signed. Delete removes a file and rebuilds again.</>,
   ] },
+  { id: 'github-token', title: 'Add a GitHub token (rate limit)', steps: githubTokenSteps },
   { id: 'pipeline', title: 'Set up dev → test → prod', steps: [
     <>Create <code>dev</code> first. It takes uploads and sources.</>,
     <>Create <code>test</code> and choose <em>Promotes from: dev</em>. Then create <code>prod</code> promoting from <code>test</code>.</>,

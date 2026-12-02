@@ -98,7 +98,7 @@ Admin sign-in limits to know about:
 | `OIDC_ISSUER` | required (unless local admin set) | Issuer URL, e.g. `https://auth.example.org/application/o/<slug>/` |
 | `OIDC_CLIENT_ID` `OIDC_CLIENT_SECRET` | required (unless local admin set) | From the Authentik provider |
 | `OIDC_ADMIN_GROUP` | `dnfrepo-admins` | Group whose members are admins |
-| `GITHUB_TOKEN` | empty | Avoids GitHub API rate limits for sources |
+| `GITHUB_TOKEN` | empty | Avoids GitHub API rate limits for sources (60 requests an hour without it, 5,000 with). When GitHub refuses checks and no token is set, the admin UI shows a notice with the steps to get one |
 | `MAX_UPLOAD_BYTES` | 1 GiB | Per-rpm upload limit |
 | `MIRROR_MAX_RPM_BYTES` | 4 GiB | Per-rpm limit for mirror downloads |
 | `SECRET_KEY` | empty | Seals mirror upstream credentials (username/token) in the database. Needed only when a mirror uses credentials. If you remove or change it later, stored credentials can no longer be decrypted: clear them and enter them again |
@@ -235,6 +235,7 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `POST /api/repos/{slug}/promote` `{"filenames":["foo-1.rpm","bar-2.rpm"]}` or `{"batch":12}` | promote to the next stage |
 | `POST /api/mirror/parse-repo`, `GET/PUT/DELETE /api/repos/{slug}/mirror`, `POST .../mirror/sync`, `GET .../batches` | mirror repos (see docs/api.md) |
 | `GET/POST /api/repos/{slug}/sources`, `DELETE /api/sources/{id}`, `POST /api/sources/{id}/run` | sources |
+| `GET /api/sources/github` | `{"rate_limited":3,"token":false}`: GitHub sources refused for too many requests at their last check, and whether `GITHUB_TOKEN` is set |
 | `GET/POST /api/repo-users`, `DELETE /api/repo-users/{id}` | repo users and tokens |
 | `PUT /api/repos/{slug}/keep` `{"keep":3,"overrides":{"plexmediaserver":10}}` | set retention limits and purge now (returns the purged filenames) |
 | `POST /api/dedup` | hardlink identical rpms across all repos (returns `linked`, `bytes_saved`, `skipped`) |

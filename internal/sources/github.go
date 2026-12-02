@@ -3,14 +3,32 @@ package sources
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // RepoName normalizes "https://github.com/o/n" or "o/n" to "o/n".
 func RepoName(s string) string {
 	return strings.Trim(strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(s), "https://"), "github.com/"), "/")
+}
+
+// ErrRateLimited means GitHub refused the request because of the request limit (60 an hour per
+// IP without a token), not because of the repository.
+var ErrRateLimited = errors.New("GitHub API rate limit reached")
+
+// rateLimited recognizes GitHub's primary (no requests remaining) and secondary (Retry-After) limits.
+func rateLimited(resp *http.Response) bool {
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+		return true
+	case http.StatusForbidden:
+		return resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""
+	}
+	return false
 }
 
 type ghAsset struct{ Name, URL string }
@@ -29,6 +47,13 @@ func latestRelease(ctx context.Context, c *http.Client, apiBase, token, repo str
 		return "", nil, err
 	}
 	defer resp.Body.Close()
+	if rateLimited(resp) {
+		until := ""
+		if n, err := strconv.ParseInt(resp.Header.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			until = ", resets " + time.Unix(n, 0).UTC().Format(time.RFC3339)
+		}
+		return "", nil, fmt.Errorf("github %s: %w (%s%s)", repo, ErrRateLimited, resp.Status, until)
+	}
 	if resp.StatusCode != 200 {
 		return "", nil, fmt.Errorf("github %s: %s", repo, resp.Status)
 	}

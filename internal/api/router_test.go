@@ -73,7 +73,7 @@ var adminRoutes = []struct{ method, path string }{
 	{"GET", "/api/repos/dev/packages"}, {"POST", "/api/repos/dev/packages"},
 	{"DELETE", "/api/repos/dev/packages/x.rpm"}, {"POST", "/api/repos/dev/promote"}, {"GET", "/api/repos/dev/audit"}, {"PUT", "/api/repos/dev/keep"},
 	{"GET", "/api/repos/dev/sources"}, {"POST", "/api/repos/dev/sources"},
-	{"DELETE", "/api/sources/1"}, {"POST", "/api/sources/1/run"},
+	{"DELETE", "/api/sources/1"}, {"POST", "/api/sources/1/run"}, {"GET", "/api/sources/github"},
 	{"POST", "/api/mirror/parse-repo"}, {"GET", "/api/repos/dev/mirror"}, {"PUT", "/api/repos/dev/mirror"},
 	{"DELETE", "/api/repos/dev/mirror"}, {"POST", "/api/repos/dev/mirror/sync"}, {"GET", "/api/repos/dev/batches"},
 	{"GET", "/api/version"},

@@ -100,6 +100,18 @@ func (a *Sources) Routes(mux *http.ServeMux) {
 		}
 		writeJSON(w, 201, toSourceJSON(s))
 	})
+	// Whether GitHub is refusing checks for too many requests, and whether a token is configured.
+	mux.HandleFunc("GET /api/sources/github", func(w http.ResponseWriter, r *http.Request) {
+		n, err := a.Store.CountSourcesByStatus(r.Context(), store.SourceRateLimited)
+		if err != nil {
+			errJSON(w, 500, "internal error")
+			return
+		}
+		writeJSON(w, 200, struct {
+			RateLimited int  `json:"rate_limited"`
+			Token       bool `json:"token"`
+		}{n, a.Scheduler != nil && a.Scheduler.GitHubToken != ""})
+	})
 	mux.HandleFunc("DELETE /api/sources/{id}", func(w http.ResponseWriter, r *http.Request) {
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {

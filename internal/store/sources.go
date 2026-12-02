@@ -8,6 +8,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// SourceRateLimited is the last_status of a source GitHub refused for too many requests.
+const SourceRateLimited = "rate limited"
+
 type Source struct {
 	ID, RepoID int64
 	Kind, Spec string // Kind is "github" (Spec "owner/name") or "plex"
@@ -92,4 +95,11 @@ func (s *Store) DeleteSource(ctx context.Context, id int64) error {
 func (s *Store) RecordSourceRun(ctx context.Context, id int64, status, errMsg string) error {
 	_, err := s.pool.Exec(ctx, `UPDATE sources SET last_run=now(), last_status=$2, last_error=$3 WHERE id=$1`, id, status, errMsg)
 	return err
+}
+
+// CountSourcesByStatus counts the sources whose last check ended in status.
+func (s *Store) CountSourcesByStatus(ctx context.Context, status string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(ctx, `SELECT count(*) FROM sources WHERE last_status=$1`, status).Scan(&n)
+	return n, err
 }

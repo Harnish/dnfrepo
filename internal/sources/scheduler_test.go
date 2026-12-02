@@ -150,3 +150,28 @@ func TestSchedulerRejectsUnknownKind(t *testing.T) {
 		t.Fatal("db accepted unknown kind")
 	}
 }
+
+func TestSchedulerRecordsRateLimit(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	gh := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-RateLimit-Remaining", "0")
+		w.WriteHeader(403)
+	}))
+	defer gh.Close()
+	src, _ := e.st.AddSource(ctx, e.repo.ID, "github", "owner/good")
+	good := e.sch.GitHubAPI
+	e.sch.GitHubAPI = gh.URL
+	e.sch.RunOne(ctx, src.ID)
+	if n, err := e.st.CountSourcesByStatus(ctx, store.SourceRateLimited); err != nil || n != 1 {
+		t.Fatalf("limited=%d %v", n, err)
+	}
+	if s, _ := e.st.SourceByID(ctx, src.ID); s.LastStatus != store.SourceRateLimited || s.LastError == "" {
+		t.Fatalf("%+v", s)
+	}
+	e.sch.GitHubAPI = good // a later successful check clears it
+	e.sch.RunOne(ctx, src.ID)
+	if n, _ := e.st.CountSourcesByStatus(ctx, store.SourceRateLimited); n != 0 {
+		t.Fatalf("still limited: %d", n)
+	}
+}

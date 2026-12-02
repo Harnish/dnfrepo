@@ -3,6 +3,7 @@ package sources
 import (
 	"context"
 	"dnfrepo/internal/debmeta"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -77,6 +78,9 @@ func (s *Scheduler) RunOne(ctx context.Context, id int64) error {
 	msg := ""
 	if err != nil {
 		status, msg = "error", err.Error()
+		if errors.Is(err, ErrRateLimited) {
+			status = store.SourceRateLimited
+		}
 	}
 	s.Store.RecordSourceRun(ctx, id, status, msg)
 	return err

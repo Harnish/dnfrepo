@@ -14,6 +14,8 @@ export type ScanStatus = '' | 'pending' | 'pass' | 'fail' | 'error'
 export interface ScanResult { digest: string; kind: 'package' | 'image'; image: string; status: ScanStatus; output: string; scanned_at: string | null }
 export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null; scan: ScanStatus }
 export interface Source { id: number; kind: 'github' | 'plex'; spec: string; last_run: string | null; last_status: string; last_error: string }
+/** rate_limited: sources GitHub refused for too many requests. token: GITHUB_TOKEN is set. */
+export interface GitHubStatus { rate_limited: number; token: boolean }
 export interface RepoUser { id: number; name: string; revoked: boolean }
 export interface AuditEvent { id: number; actor: string; action: string; detail: string; at: string }
 export interface ApiToken { id: number; name: string; created_by: string; created_at: string }
@@ -94,6 +96,7 @@ export const api = {
   sources: (slug: string) => req<Source[]>('GET', `/api/repos/${e(slug)}/sources`),
   addSource: (slug: string, kind: string, spec: string) => req<Source>('POST', `/api/repos/${e(slug)}/sources`, { kind, spec }),
   deleteSource: (id: number) => req<unknown>('DELETE', `/api/sources/${id}`),
+  githubStatus: () => req<GitHubStatus>('GET', '/api/sources/github'),
   runSource: (id: number) => req<unknown>('POST', `/api/sources/${id}/run`),
 
   parseRepo: (text: string) => req<{ sections: RepoSection[] }>('POST', '/api/mirror/parse-repo', { repo_file: text }),
