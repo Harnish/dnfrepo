@@ -13,15 +13,17 @@ import (
 	"dnfrepo/internal/access"
 	"dnfrepo/internal/registry"
 	"dnfrepo/internal/registry/registrytest"
+	"dnfrepo/internal/scan"
 	"dnfrepo/internal/store"
 )
 
 type regEnv struct {
 	*env
-	pub *http.ServeMux
-	Srv *httptest.Server
-	Tok string // push token secret, user "ci"
-	Reg *registry.Registry
+	pub  *http.ServeMux
+	Srv  *httptest.Server
+	Tok  string // push token secret, user "ci"
+	Reg  *registry.Registry
+	Scan *scan.Service
 }
 
 func newRegEnv(t *testing.T) *regEnv {
@@ -38,11 +40,14 @@ func newRegEnv(t *testing.T) *regEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &RegistryAPI{Store: e.St, Reg: reg, Policy: pol, Actor: func(*http.Request) string { return "admin@x.org" }, PublicHost: "reg.example.org"}
+	sv := &scan.Service{Store: e.St, Images: scan.NewRunner(`sh -c "tar tf $0 | grep -q manifest.json" {file}`, 5*time.Second),
+		Export: reg.ExportArchive, TempDir: t.TempDir()}
+	reg.OnPush = func(name, dg string) { sv.QueueImage(context.Background(), name, dg) }
+	a := &RegistryAPI{Store: e.St, Reg: reg, Policy: pol, Actor: func(*http.Request) string { return "admin@x.org" }, PublicHost: "reg.example.org", Scan: sv}
 	a.Routes(e.Mux)
 	pub := http.NewServeMux()
 	a.PublicRoutes(pub)
-	return &regEnv{env: e, pub: pub, Srv: srv, Tok: tok, Reg: reg}
+	return &regEnv{env: e, pub: pub, Srv: srv, Tok: tok, Reg: reg, Scan: sv}
 }
 
 func (r *regEnv) push(t *testing.T, repo, tag string) {
@@ -234,5 +239,28 @@ func TestRegistryDeleteTagRejectsBadTagAndPublicIgnoresUserCreds(t *testing.T) {
 	}
 	if w := r.public("/api/public/registry/repo?name=usr", "alice", tok); w.Code != 404 {
 		t.Fatalf("%d", w.Code)
+	}
+}
+
+func TestRegistryImageScan(t *testing.T) {
+	r := newRegEnv(t)
+	r.push(t, "app", "v1")
+	tag := func() string {
+		var d struct{ Tags []struct{ Scan string } }
+		json.Unmarshal(r.Do("GET", "/api/registry/repo?name=app", "").Body.Bytes(), &d)
+		return d.Tags[0].Scan
+	}
+	if got := tag(); got != "pending" {
+		t.Fatalf("after push: %q", got)
+	}
+	r.Scan.Drain(context.Background())
+	if got := tag(); got != "pass" {
+		t.Fatalf("after scan: %q", got)
+	}
+	if w := r.Do("POST", "/api/registry/scan?name=app&tag=v1", ""); w.Code != 200 || tag() != "pending" {
+		t.Fatalf("rescan %d %s", w.Code, w.Body)
+	}
+	if w := r.Do("POST", "/api/registry/scan?name=app&tag=nope", ""); w.Code != 404 {
+		t.Fatalf("missing tag %d", w.Code)
 	}
 }

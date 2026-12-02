@@ -74,6 +74,9 @@ func (r *Registry) Import(ctx context.Context, name string, blobs []ImportBlob, 
 			return "", fmt.Errorf("import %s: tag %s: %w", name, t, err)
 		}
 	}
+	if r.OnPush != nil {
+		r.OnPush(name, last.Digest.String())
+	}
 	return last.Digest.String(), nil
 }
 

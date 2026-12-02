@@ -31,6 +31,10 @@ type Registry struct {
 	policy *Policy
 	gate   *Gate
 	gc     gcState
+
+	// OnPush, when set, is called with an image name and manifest digest after a tag is
+	// pushed or imported (e.g. to queue a security scan). It must not block.
+	OnPush func(name, digest string)
 }
 
 // New builds the registry. It sets c.Policy.Exists from the storage layout.

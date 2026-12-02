@@ -36,6 +36,7 @@ func routerEnvWith(t *testing.T, tweak func(*Deps)) (*env, http.Handler, string)
 		Packages:  &Packages{Pipeline: pl, Actor: actor},
 		Sources:   &Sources{Store: e.St, Scheduler: &sources.Scheduler{Store: e.St, Pipeline: pl}},
 		Mirrors:   &Mirrors{Store: e.St, Syncer: &mirror.Syncer{Store: e.St, Pipeline: pl}, Actor: actor},
+		Scans:     &Scans{Store: e.St},
 		Serve: serve.Handler(serve.Deps{Store: e.St, RepoDir: func(s string) string { return filepath.Join(dir, "repos", s) },
 			PublicKey: "KEY", BaseURL: "http://x", Trusted: []netip.Prefix{}}),
 		Static: fstest.MapFS{
@@ -65,7 +66,7 @@ func call(h http.Handler, method, path string, e *env, csrf bool) *httptest.Resp
 
 var adminRoutes = []struct{ method, path string }{
 	{"GET", "/api/auth/me"}, {"POST", "/api/auth/logout"}, {"GET", "/api/auth/tokens"}, {"POST", "/api/auth/tokens"}, {"DELETE", "/api/auth/tokens/1"},
-	{"GET", "/api/repos"}, {"GET", "/api/usage"}, {"POST", "/api/repos"}, {"GET", "/api/repos/dev"}, {"PATCH", "/api/repos/dev"},
+	{"GET", "/api/repos"}, {"GET", "/api/usage"}, {"GET", "/api/scan"}, {"GET", "/api/scans/sha256:aa"}, {"POST", "/api/repos/dev/scan"}, {"POST", "/api/repos"}, {"GET", "/api/repos/dev"}, {"PATCH", "/api/repos/dev"},
 	{"DELETE", "/api/repos/dev"}, {"PUT", "/api/repos/dev/ips"}, {"PUT", "/api/repos/dev/previous"},
 	{"GET", "/api/repos/dev/users"}, {"PUT", "/api/repos/dev/users"},
 	{"GET", "/api/repo-users"}, {"POST", "/api/repo-users"}, {"DELETE", "/api/repo-users/1"},

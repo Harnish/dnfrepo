@@ -15,6 +15,7 @@ import (
 
 	"dnfrepo/internal/imagemirror"
 	"dnfrepo/internal/registry"
+	"dnfrepo/internal/scan"
 	"dnfrepo/internal/store"
 )
 
@@ -27,6 +28,7 @@ type RegistryAPI struct {
 	Actor      func(*http.Request) string
 	PublicHost string               // host shown in pull commands
 	Mirrors    *imagemirror.Mirrors // nil: no image mirror routes
+	Scan       *scan.Service        // nil or no image runner: images are not scanned
 }
 
 type regTag struct {
@@ -37,6 +39,7 @@ type regTag struct {
 	Arches  []string   `json:"arches"`
 	Layers  []regLayer `json:"layers"`
 	Pull    string     `json:"pull"`
+	Scan    string     `json:"scan"` // pending, pass, fail, error; "" when never scanned
 }
 
 type regLayer struct {
@@ -60,6 +63,17 @@ func (a *RegistryAPI) tags(ctx context.Context, name string) ([]regTag, error) {
 			rt.Layers = append(rt.Layers, regLayer{l.Digest, l.Size})
 		}
 		out = append(out, rt)
+	}
+	digests := make([]string, len(out))
+	for i, t := range out {
+		digests[i] = t.Digest
+	}
+	st, err := a.Store.ScanStatuses(ctx, digests)
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].Scan = st[out[i].Digest]
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out, nil
@@ -241,6 +255,32 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			a.log(r, "deleted tag "+name+":"+tag)
 			writeJSON(w, 200, map[string]string{"status": "deleted"})
 		}
+	})
+
+	mux.HandleFunc("POST /api/registry/scan", func(w http.ResponseWriter, r *http.Request) {
+		name, tag := r.URL.Query().Get("name"), r.URL.Query().Get("tag")
+		if !validName(name) || !registry.ValidTag(tag) {
+			errJSON(w, 400, "bad image name or tag")
+			return
+		}
+		if !a.Scan.ImagesEnabled() {
+			errJSON(w, 409, "image scanning is not configured (IMAGE_SCAN_COMMAND)")
+			return
+		}
+		dg, err := a.Reg.TagDigest(r.Context(), name, tag)
+		if errors.Is(err, registry.ErrNoSuchRepo) || errors.Is(err, registry.ErrNoSuchTag) {
+			errJSON(w, 404, "not found")
+			return
+		}
+		if err != nil {
+			errJSON(w, 500, "internal error")
+			return
+		}
+		if _, err := a.Scan.Rescan(r.Context(), dg, store.ScanImage, name); err != nil {
+			errJSON(w, 500, "internal error")
+			return
+		}
+		writeJSON(w, 200, map[string]any{"queued": 1, "digest": dg})
 	})
 
 	mux.HandleFunc("POST /api/registry/gc", func(w http.ResponseWriter, r *http.Request) {

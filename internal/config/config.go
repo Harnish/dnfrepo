@@ -24,6 +24,9 @@ type Config struct {
 	Dedup                                     bool          // hardlink identical rpms on ingest
 	RegistryDir                               string        // REGISTRY_DIR: container registry data dir; empty disables the registry
 	RegistryHost                              string        // host in pull commands (REGISTRY_HOST; default: host of BASE_URL)
+	ScanCommand                               string        // SCAN_COMMAND: scanner run on each package file ({file}); empty disables
+	ImageScanCommand                          string        // IMAGE_SCAN_COMMAND: scanner run on a docker-archive tar of each image ({file})
+	ScanTimeout                               time.Duration // SCAN_TIMEOUT: per scan, default 10m
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -49,6 +52,9 @@ func Load(getenv func(string) string) (Config, error) {
 		MirrorMaxRPMBytes: 4 << 30,
 		SecretKey:         getenv("SECRET_KEY"),
 		RebuildTimeout:    10 * time.Minute,
+		ScanCommand:       strings.TrimSpace(getenv("SCAN_COMMAND")),
+		ImageScanCommand:  strings.TrimSpace(getenv("IMAGE_SCAN_COMMAND")),
+		ScanTimeout:       10 * time.Minute,
 	}
 	if c.DatabaseURL == "" {
 		return c, fmt.Errorf("DATABASE_URL required")
@@ -91,6 +97,18 @@ func Load(getenv func(string) string) (Config, error) {
 			return c, fmt.Errorf("DEDUP: %w", err)
 		}
 		c.Dedup = b
+	}
+	for k, v := range map[string]string{"SCAN_COMMAND": c.ScanCommand, "IMAGE_SCAN_COMMAND": c.ImageScanCommand} {
+		if v != "" && !strings.Contains(v, "{file}") {
+			return c, fmt.Errorf("%s must contain {file}, where the file to scan goes", k)
+		}
+	}
+	if v := getenv("SCAN_TIMEOUT"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d <= 0 {
+			return c, fmt.Errorf("SCAN_TIMEOUT: invalid duration %q", v)
+		}
+		c.ScanTimeout = d
 	}
 	c.RegistryDir = getenv("REGISTRY_DIR")
 	c.RegistryHost = getenv("REGISTRY_HOST")

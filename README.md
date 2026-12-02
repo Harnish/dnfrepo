@@ -17,6 +17,7 @@ A self-hosted package server for a homelab or small team. One Go binary (plus Po
 - **Access, one mode per repo:** `public`, `ips` (IP/CIDR allowlist), or `users` (HTTP Basic auth with per-user tokens). It covers packages, metadata, the browse page, the feed and the `.repo` file.
 - **Retention:** keep only the newest N versions of each package (default limit plus per-package overrides; 0 = unlimited), per name and arch, ordered with rpm or dpkg version rules. Enforced after every upload or promotion and when the limits are saved; each stage has its own limits.
 - **Dedup:** identical packages (same sha256 and size) share one file through hardlinks. Promotion always links; `DEDUP=true` also links new uploads, syncs and sources, and `POST /api/dedup` merges duplicates already on disk. Needs one filesystem for all repos.
+- **Security scanning:** run JFrog Xray (`jf scan`), Black Duck Detect, Trivy, Grype or any CLI scanner on every new package and image. Results and scanner output show per package and tag; each repo can refuse packages that fail on ingest, or accept promotions only once the scan passed. See "Security scanning" below.
 - Browse page, `<slug>.repo` file and RSS feed per repo, and an activity log of every upload, promotion, purge and sync.
 
 **Getting packages in**
@@ -104,6 +105,9 @@ Admin sign-in limits to know about:
 | `REBUILD_TIMEOUT` | `10m` | Cap for one metadata rebuild (Go duration, e.g. `30m`); raise it for very large mirrors |
 | `REGISTRY_DIR` | empty | Enables the container registry (Docker/OCI) and stores its data here (the standard registry layout, so an existing `registry` data directory can be reused). The directory must be writable by the dnfrepo user |
 | `REGISTRY_HOST` | host of `BASE_URL` | Hostname shown in pull commands; set it when the registry has its own hostname |
+| `SCAN_COMMAND` | (off) | Scanner run on each package file, e.g. `jf scan {file}`. `{file}` becomes the file path; exit 0 = pass, any other exit = findings. Run directly, not through a shell. See "Security scanning" |
+| `IMAGE_SCAN_COMMAND` | (off) | Scanner run on each pushed or mirrored image, given as a `docker save`-style tar at `{file}`, e.g. `trivy image --input {file} --exit-code 1`. Needs `REGISTRY_DIR` |
+| `SCAN_TIMEOUT` | `10m` | Longest one scan may run before it counts as an error |
 | `DEDUP` | `false` | When `true`, a newly uploaded, mirrored or source-fetched rpm is hardlinked to an identical existing file (same sha256 and size) instead of stored again. Needs repos on one filesystem; otherwise it keeps a normal copy. Promotion always hardlinks. Existing duplicates: `POST /api/dedup` |
 
 TLS is not handled by the app: put it behind a reverse proxy (and set `TRUSTED_PROXIES`). Use HTTPS for `users`-mode repos, since Basic auth sends the token on every request.
@@ -131,6 +135,31 @@ Follow an upstream image tag, like a GitHub source follows releases. On the Regi
 - Docker Hub's token sign-in, ghcr.io and other v2 registries work. Not copied: Docker schema1 images, cosign signature tags, referrers. Removing a mirror keeps the local image.
 
 Helm: `registry.enabled=true`, plus `registry.host` and `registry.hostPath` (or `existingClaim`). It adds the registry hostname to the Ingress.
+
+## Security scanning
+
+dnfrepo runs your scanner as a command and records what it says; it has no built-in vulnerability database. Set `SCAN_COMMAND` for packages and/or `IMAGE_SCAN_COMMAND` for container images. The scanner CLI must be inside the container: build an image `FROM` dnfrepo that adds it, or mount it in. Pass its server URL and token through environment variables; dnfrepo never stores them.
+
+- **When:** every package that enters a repo (upload, GitHub/Plex source, mirror sync, cache fill) and every image tag that is pushed or mirrored is queued and scanned in the background, one at a time. Results are kept per content digest, so a promoted copy shares its result and identical content is scanned once. **Rescan** (per package, per repo, per tag) re-checks it, e.g. after new CVEs are published.
+- **Result:** exit 0 is *passed*, any other exit is *findings*, and a scanner that can't start or times out is *scan error*. The last 64 KiB of output is shown in the UI (click the badge).
+- **Per repo (Scanning tab):**
+  - *Block ingest* (first stage): new packages are scanned before they are placed and refused if they don't pass. An upload gets HTTP 422; a sync or cache fill skips that package and logs `scan-rejected`.
+  - *Block promotion* (later stages): a package is promoted in only once its scan passed; otherwise the promotion is refused (409) and names the packages that are pending, failed or unscanned.
+- Images are recorded, never blocked.
+
+Examples (the exact flags depend on your scanner version; make it exit non-zero on the findings you care about):
+
+```sh
+# JFrog Xray via the JFrog CLI (reads JF_URL and JF_ACCESS_TOKEN)
+SCAN_COMMAND='jf scan {file} --fail=true'
+# Black Duck Detect (reads BLACKDUCK_URL and BLACKDUCK_API_TOKEN); fails on policy violations
+SCAN_COMMAND='/opt/detect/detect.sh --detect.tools=BINARY_SCAN --detect.binary.scan.file.path={file} --detect.policy.check.fail.on.severities=BLOCKER,CRITICAL'
+IMAGE_SCAN_COMMAND='/opt/detect/detect.sh --detect.tools=DOCKER --detect.docker.tar={file} --detect.policy.check.fail.on.severities=BLOCKER,CRITICAL'
+# Trivy, offline-friendly
+IMAGE_SCAN_COMMAND='trivy image --input {file} --exit-code 1 --severity HIGH,CRITICAL'
+```
+
+`{file}` is always passed as one argument. Use double quotes to group words that contain spaces; to use shell features, run `sh -c "..." {file}` and refer to the file as `$0`. For an image index (multi-platform), the archive holds the first platform's image.
 
 ## Mirror repos
 
@@ -216,6 +245,11 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `GET /api/public/registry/repos`, `GET /api/public/registry/repo?name=` | public, read-only list of Listed images (no auth) |
 | `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect` | registry image mirrors (see docs/api.md) |
 | `GET /api/version` | running version and build, e.g. `{"version":"v1.4.0 (build 27ac652)"}` |
+| `GET /api/scan` | which kinds are scanned: `{"packages":true,"images":false}` |
+| `GET /api/scans/{digest}` | one scan: status, scanner output, time. `{digest}` is `sha256:<hex>` (package sha256 or image manifest digest) |
+| `POST /api/repos/{slug}/scan` | rescan every package in the repo, or one with `{"filename": "..."}` |
+| `POST /api/registry/scan?name=&tag=` | rescan an image tag |
+| `PATCH /api/repos/{slug}` | also takes `scan_block_ingest` and `scan_block_promotion` |
 | `GET /api/usage` | bytes per repo and how much is hardlinked (deduped), plus the total and its real on-disk size |
 | `GET /gpg.key`, `GET /healthz` | instance signing key; liveness check (always `ok` while the process runs) |
 | `GET /readyz` | readiness check: 503 when `DATA_DIR` can't be written within 2 s (e.g. the NFS server is down); use it for the readiness probe, not liveness |

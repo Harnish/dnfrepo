@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { archLabel, defaultLocalName, isOpenPath, pullCommand, sortTags, type RegistryTag } from './registry'
 
 const tag = (name: string, created: string | null): RegistryTag =>
-  ({ name, digest: 'sha256:' + name, size: 1, created, arches: [], layers: [], pull: '' })
+  ({ name, digest: 'sha256:' + name, size: 1, created, arches: [], layers: [], pull: '', scan: '' })
 
 describe('pullCommand', () => {
   it('formats the server-provided reference, nested names and ports included', () => {

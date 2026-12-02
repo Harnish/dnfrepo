@@ -42,3 +42,16 @@ func (s *Store) DuplicatePackages(ctx context.Context) ([]PackageLoc, error) {
 		WHERE (p.sha256, p.size) IN (SELECT sha256, size FROM packages GROUP BY sha256, size HAVING count(*) > 1)
 		ORDER BY p.sha256, p.size, p.id`)
 }
+
+// PackageBySHA returns one package with this sha256 (any repo), enough to find a copy on disk.
+func (s *Store) PackageBySHA(ctx context.Context, sha string) (PackageLoc, error) {
+	l, err := s.queryLocs(ctx, `SELECT `+locCols+` FROM packages p JOIN repos r ON r.id=p.repo_id
+		WHERE p.sha256=$1 ORDER BY p.id LIMIT 1`, sha)
+	if err != nil {
+		return PackageLoc{}, err
+	}
+	if len(l) == 0 {
+		return PackageLoc{}, ErrNotFound
+	}
+	return l[0], nil
+}

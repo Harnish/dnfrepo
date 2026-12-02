@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"dnfrepo/internal/rpmmeta"
 	"dnfrepo/internal/store"
@@ -44,6 +45,8 @@ func (s *Service) IngestBatch(ctx context.Context, slug string, batchID int64, f
 	}
 
 	pkgs := make([]store.Package, 0, len(files))
+	var admitted []StagedFile
+	var rejected []string // failed the scan of a repo that blocks ingest; skipped, the rest go in
 	for _, f := range files {
 		if isDeb != debFilenameRe.MatchString(f.Filename) {
 			if !validPackageFilename(f.Filename) {
@@ -74,8 +77,18 @@ func (s *Service) IngestBatch(ctx context.Context, slug string, batchID int64, f
 			row = store.Package{Name: meta.Name, Version: meta.Version, Release: meta.Release, Arch: meta.Arch}
 		}
 		row.RepoID, row.Filename, row.SHA256, row.Size = repo.ID, f.Filename, sum, n
+		if ok, status := s.admit(ctx, repo, sum, f.Path); !ok {
+			s.Store.AddAudit(ctx, repo.ID, actor, "scan-rejected", f.Filename+" ("+status+")")
+			rejected = append(rejected, f.Filename+" ("+status+")")
+			continue
+		}
 		pkgs = append(pkgs, row)
+		admitted = append(admitted, f)
 	}
+	if len(pkgs) == 0 && len(rejected) > 0 {
+		return nil, fmt.Errorf("%w: %s", ErrScanFailed, strings.Join(rejected, ", "))
+	}
+	files = admitted
 
 	var placed []string
 	cleanup := func() {
@@ -103,6 +116,9 @@ func (s *Service) IngestBatch(ctx context.Context, slug string, batchID int64, f
 	if err := s.Store.AddMirrorPackages(ctx, repo.ID, batchID, pkgs, actor); err != nil {
 		cleanup()
 		return nil, err
+	}
+	for _, p := range pkgs {
+		s.Scan.QueuePackage(ctx, p.SHA256)
 	}
 	if _, err := s.purgeLocked(ctx, repo, actor); err != nil {
 		return pkgs, fmt.Errorf("batch stored but purging old versions failed: %w", err)

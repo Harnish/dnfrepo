@@ -25,6 +25,7 @@ type Deps struct {
 	Static    fs.FS                       // built React app (index.html at root)
 	Version   string                      // build version shown to admins
 	Ready     func(context.Context) error // readiness check for /readyz; nil means always ready
+	Scans     *Scans                      // security scan results and rescans
 }
 
 // Router mounts: /healthz; public OIDC login endpoints; admin API behind session + CSRF
@@ -62,6 +63,9 @@ func Router(d Deps) http.Handler {
 	d.Packages.RoutesDedup(admin)
 	d.Sources.Routes(admin)
 	d.Mirrors.Routes(admin)
+	if d.Scans != nil {
+		d.Scans.Routes(admin)
+	}
 	admin.HandleFunc("GET /api/version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]string{"version": d.Version})
 	})

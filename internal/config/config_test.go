@@ -116,3 +116,20 @@ func TestLoadMirrorMaxRPMBytes(t *testing.T) {
 		t.Fatal("invalid size accepted")
 	}
 }
+
+func TestLoadScanCommands(t *testing.T) {
+	m := map[string]string{"DATABASE_URL": "p", "BASE_URL": "http://x", "OIDC_ISSUER": "i", "OIDC_CLIENT_ID": "c", "OIDC_CLIENT_SECRET": "s"}
+	c, err := Load(env(m))
+	if err != nil || c.ScanCommand != "" || c.ImageScanCommand != "" || c.ScanTimeout != 10*time.Minute {
+		t.Fatalf("defaults: %+v %v", c, err)
+	}
+	m["SCAN_COMMAND"], m["IMAGE_SCAN_COMMAND"], m["SCAN_TIMEOUT"] = "jf scan {file}", "trivy image --input {file}", "2m"
+	c, err = Load(env(m))
+	if err != nil || c.ScanCommand != "jf scan {file}" || c.ImageScanCommand != "trivy image --input {file}" || c.ScanTimeout != 2*time.Minute {
+		t.Fatalf("set: %+v %v", c, err)
+	}
+	m["SCAN_COMMAND"] = "jf scan"
+	if _, err := Load(env(m)); err == nil {
+		t.Fatal("scan command without {file} accepted")
+	}
+}

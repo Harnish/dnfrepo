@@ -44,14 +44,17 @@ type Repo struct {
 	PreviousID *int64
 	Keep       int    // default max versions kept per package name+arch; 0 = unlimited
 	Kind       string // KindRPM or KindDeb; fixed at creation
+
+	ScanBlockIngest    bool // scan on upload/sync and refuse packages that fail
+	ScanBlockPromotion bool // accept promoted packages only once their scan passed
 }
 
-const repoCols = `id, slug, name, mode, previous_id, keep, kind`
+const repoCols = `id, slug, name, mode, previous_id, keep, kind, scan_block_ingest, scan_block_promotion`
 
 func scanRepo(row pgx.Row) (Repo, error) {
 	var r Repo
 	var mode string
-	err := row.Scan(&r.ID, &r.Slug, &r.Name, &mode, &r.PreviousID, &r.Keep, &r.Kind)
+	err := row.Scan(&r.ID, &r.Slug, &r.Name, &mode, &r.PreviousID, &r.Keep, &r.Kind, &r.ScanBlockIngest, &r.ScanBlockPromotion)
 	r.Mode = AccessMode(mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound

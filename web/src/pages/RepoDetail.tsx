@@ -5,6 +5,8 @@ import MirrorPanel from './MirrorPanel'
 import BatchTable from './BatchTable'
 import { FilterBox, Pager, SortTh, usePaged, useTable } from './Pager'
 import { api, ApiError, AuditEvent, Batch, fmtSize, Mode, Pkg, Repo, RepoUser, Source, sourcesListLine } from '../api'
+import { anyPending } from '../scan'
+import { ScanBadge, ScanPanel } from './Scan'
 
 export default function RepoDetail() {
   const { slug = '' } = useParams()
@@ -27,6 +29,9 @@ export default function RepoDetail() {
   const [cacheFor, setCacheFor] = useState<string | null>(null) // slug whose mirror is in cache mode
   const [keep, setKeep] = useState(0)
   const [rules, setRules] = useState<{ name: string; keep: number }[]>([])
+  const [scanCfg, setScanCfg] = useState<{ packages: boolean; images: boolean } | null>(null)
+  const [scanOpen, setScanOpen] = useState<Pkg | null>(null)
+  const [scanPolicy, setScanPolicy] = useState({ ingest: false, promotion: false })
 
   const mirrorParam = params.get('mirror') === '1'
   const repo = repos.find((r) => r.slug === slug)
@@ -35,6 +40,8 @@ export default function RepoDetail() {
   const first = repo ? !repo.previous : false
   const isMirror = mirrorFor === slug && first
   const cache = isMirror && cacheFor === slug
+  const scanOn = !!scanCfg?.packages
+  const cols = (deb ? 9 : 8) + (cache ? 1 : 0) + (scanOn ? 1 : 0)
   const shown = cache ? byLastPulled(pkgs) : pkgs
   const pkgT = useTable(shown, (p, k) => k === 'version' ? (deb ? p.version : `${p.version}-${p.release}`) : p[k as keyof Pkg] as string | number,
     (p) => [p.name, p.version, p.release, p.arch, p.component, p.filename])
@@ -50,7 +57,7 @@ export default function RepoDetail() {
     ...(first && !isMirror ? [['sources', `Sources (${sources.length})`] as [string, string]] : []),
     ...(isMirror ? [['mirror', 'Mirror'] as [string, string]] : []),
     ...(showBatches ? [['batches', `Batches (${batches.length})`] as [string, string]] : []),
-    ['access', 'Access'], ['retention', 'Retention'], ['activity', 'Activity'], ['pipeline', 'Pipeline'],
+    ['access', 'Access'], ['retention', 'Retention'], ['scanning', 'Scanning'], ['activity', 'Activity'], ['pipeline', 'Pipeline'],
   ]
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'packages'
   const setTab = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n }, { replace: true })
@@ -68,6 +75,7 @@ export default function RepoDetail() {
     setMode(r.mode)
     setIps(r.ips.join('\n'))
     setKeep(r.keep)
+    setScanPolicy({ ingest: r.scan_block_ingest, promotion: r.scan_block_promotion })
     setRules(Object.entries(r.keep_overrides ?? {}).map(([name, k]) => ({ name, keep: k })))
     const [p, a, b] = await Promise.all([api.packages(slug), api.audit(slug), api.batches(slug)])
     setPkgs(p); setAudit(a); setBatches(b); setSelected(new Set())
@@ -85,6 +93,12 @@ export default function RepoDetail() {
     }
   }, [slug, mirrorParam])
   useEffect(() => { load().catch((x) => setErr(x.message)) }, [load])
+  useEffect(() => { api.scanConfig().then(setScanCfg).catch(() => {}) }, [])
+  useEffect(() => { // pick up background scan results
+    if (!anyPending(pkgs)) return
+    const t = setTimeout(() => api.packages(slug).then(setPkgs).catch(() => {}), 5000)
+    return () => clearTimeout(t)
+  }, [pkgs, slug])
 
   if (!repo) return <p className="muted">{err || 'Loading…'}</p>
 
@@ -128,21 +142,23 @@ export default function RepoDetail() {
       {tab === 'packages' && <>
       {pkgs.length > 0 && <FilterBox {...pkgT.filter} />}
       <table>
-        <thead><tr><th /><SortTh k="name" label="Name" t={pkgT} /><SortTh k="version" label="Version" t={pkgT} /><SortTh k="arch" label="Arch" t={pkgT} />{deb && <SortTh k="component" label="Component" t={pkgT} />}<SortTh k="size" label="Size" t={pkgT} /><SortTh k="added_at" label="Added" t={pkgT} />{cache && <SortTh k="last_pulled" label="Last pulled" t={pkgT} />}<SortTh k="filename" label="File" t={pkgT} /><th /></tr></thead>
+        <thead><tr><th /><SortTh k="name" label="Name" t={pkgT} /><SortTh k="version" label="Version" t={pkgT} /><SortTh k="arch" label="Arch" t={pkgT} />{deb && <SortTh k="component" label="Component" t={pkgT} />}<SortTh k="size" label="Size" t={pkgT} /><SortTh k="added_at" label="Added" t={pkgT} />{cache && <SortTh k="last_pulled" label="Last pulled" t={pkgT} />}{scanOn && <SortTh k="scan" label="Scan" t={pkgT} />}<SortTh k="filename" label="File" t={pkgT} /><th /></tr></thead>
         <tbody>
           {pkgPg.items.map((p) => (
             <tr key={p.filename}>
               <td><input type="checkbox" checked={selected.has(p.filename)} onChange={() => toggle(p.filename)} aria-label={`select ${p.filename}`} /></td>
-              <td>{p.name}</td><td className="nw">{deb ? p.version : `${p.version}-${p.release}`}</td><td className="nw">{p.arch}</td>{deb && <td className="nw">{p.component}</td>}<td className="nw">{fmtSize(p.size)}</td><td className="nw small muted" title={new Date(p.added_at).toLocaleString()}>{new Date(p.added_at).toLocaleDateString()}</td>{cache && <td className="nw">{new Date(p.last_pulled).toLocaleString()}</td>}
+              <td>{p.name}</td><td className="nw">{deb ? p.version : `${p.version}-${p.release}`}</td><td className="nw">{p.arch}</td>{deb && <td className="nw">{p.component}</td>}<td className="nw">{fmtSize(p.size)}</td><td className="nw small muted" title={new Date(p.added_at).toLocaleString()}>{new Date(p.added_at).toLocaleDateString()}</td>{cache && <td className="nw">{new Date(p.last_pulled).toLocaleString()}</td>}{scanOn && <td className="nw"><ScanBadge status={p.scan} onOpen={() => setScanOpen(p)} /></td>}
               <td><a href={deb ? `/r/${slug}/pool/${p.component}/${p.filename}` : `/r/${slug}/${p.filename}`}>{p.filename}</a></td>
               <td><button onClick={() => confirm(`Delete ${p.filename}?`) && run(async () => { await api.deletePackage(slug, p.filename); await load() })}>Delete</button></td>
             </tr>
           ))}
-          {pkgs.length > 0 && pkgPg.total === 0 && <tr><td colSpan={(deb ? 9 : 8) + (cache ? 1 : 0)} className="muted">No matches.</td></tr>}
-          {pkgs.length === 0 && <tr><td colSpan={(deb ? 9 : 8) + (cache ? 1 : 0)} className="muted">{cache ? 'Nothing cached yet: packages are stored when a host first downloads them.' : 'No packages.'}</td></tr>}
+          {pkgs.length > 0 && pkgPg.total === 0 && <tr><td colSpan={cols} className="muted">No matches.</td></tr>}
+          {pkgs.length === 0 && <tr><td colSpan={cols} className="muted">{cache ? 'Nothing cached yet: packages are stored when a host first downloads them.' : 'No packages.'}</td></tr>}
         </tbody>
       </table>
       <Pager {...pkgPg} />
+      {scanOpen && <ScanPanel title={scanOpen.filename} digest={`sha256:${scanOpen.sha256}`} onClose={() => setScanOpen(null)}
+        onRescan={async () => { await api.rescanRepo(slug, scanOpen.filename); await load() }} />}
       <div className="row">
         {next && (
           <button className="primary" disabled={selected.size === 0}
@@ -161,6 +177,7 @@ export default function RepoDetail() {
         )}
         {first && isMirror && <span className="muted">{cache ? 'Packages are cached on first download.' : 'Packages arrive by sync.'}</span>}
         {!first && <span className="muted">Packages arrive here only by promotion.</span>}
+        {scanOn && pkgs.length > 0 && <button onClick={() => run(async () => { const r = await api.rescanRepo(slug); await load(); setMsg(`Queued ${r.queued} package(s) for scanning`) })}>Rescan all</button>}
       </div>
       </>}
 
@@ -212,6 +229,19 @@ export default function RepoDetail() {
           <button type="button" onClick={() => setRules([...rules, { name: '', keep: 1 }])}>Add per-package limit</button>
           <button className="primary">Save &amp; apply</button>
         </div>
+      </form>}
+
+      {tab === 'scanning' && <form className="card" onSubmit={(ev) => {
+        ev.preventDefault()
+        run(async () => { await api.updateRepo(slug, { scan_block_ingest: scanPolicy.ingest, scan_block_promotion: scanPolicy.promotion }); await load() }, 'Scanning settings saved')
+      }}>
+        {!scanOn && <p className="notice card">Package scanning is off. Set <code>SCAN_COMMAND</code> on the server (for example <code>jf scan {'{file}'}</code> for JFrog Xray) to enable it; these settings take effect once it is on.</p>}
+        <p className="muted">Every new package is scanned in the background; results show in the Scan column. These settings decide whether a result can stop a package.</p>
+        {first && <label className="inline"><input type="checkbox" checked={scanPolicy.ingest} onChange={(e) => setScanPolicy({ ...scanPolicy, ingest: e.target.checked })} />
+          Block ingest: scan uploads{isMirror ? ' and synced packages' : ' and source downloads'} before they enter this repo, and refuse ones that don't pass</label>}
+        {!first && <label className="inline"><input type="checkbox" checked={scanPolicy.promotion} onChange={(e) => setScanPolicy({ ...scanPolicy, promotion: e.target.checked })} />
+          Block promotion: accept packages promoted from {repo.previous} only once their scan passed</label>}
+        <button className="primary">Save</button>
       </form>}
 
       {tab === 'sources' && (

@@ -31,6 +31,9 @@ type repoJSON struct {
 	Keep          int            `json:"keep"`
 	KeepOverrides map[string]int `json:"keep_overrides"`
 
+	ScanBlockIngest    bool `json:"scan_block_ingest"`
+	ScanBlockPromotion bool `json:"scan_block_promotion"`
+
 	// deb repos only
 	Suite      string   `json:"suite,omitempty"`
 	Components []string `json:"components,omitempty"`
@@ -38,7 +41,8 @@ type repoJSON struct {
 }
 
 func (a *Repos) toJSON(r *http.Request, rp store.Repo, byID map[int64]string) (repoJSON, error) {
-	out := repoJSON{Kind: rp.Kind, Slug: rp.Slug, Name: rp.Name, Mode: string(rp.Mode), IPs: []string{}}
+	out := repoJSON{Kind: rp.Kind, Slug: rp.Slug, Name: rp.Name, Mode: string(rp.Mode), IPs: []string{},
+		ScanBlockIngest: rp.ScanBlockIngest, ScanBlockPromotion: rp.ScanBlockPromotion}
 	if rp.Kind == store.KindDeb {
 		d, err := a.Store.DebRepoByID(r.Context(), rp.ID)
 		if err != nil {
@@ -202,8 +206,10 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			return
 		}
 		var in struct {
-			Name, Mode string
-			Arches     []string
+			Name, Mode         string
+			Arches             []string
+			ScanBlockIngest    *bool `json:"scan_block_ingest"`
+			ScanBlockPromotion *bool `json:"scan_block_promotion"`
 		}
 		if !decode(w, r, &in) {
 			return
@@ -236,6 +242,19 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 		if err := a.Store.UpdateRepo(r.Context(), rp.ID, in.Name, store.AccessMode(in.Mode)); err != nil {
 			a.storeErr(w, err)
 			return
+		}
+		if in.ScanBlockIngest != nil || in.ScanBlockPromotion != nil {
+			ing, pro := rp.ScanBlockIngest, rp.ScanBlockPromotion
+			if in.ScanBlockIngest != nil {
+				ing = *in.ScanBlockIngest
+			}
+			if in.ScanBlockPromotion != nil {
+				pro = *in.ScanBlockPromotion
+			}
+			if err := a.Store.SetRepoScan(r.Context(), rp.ID, ing, pro); err != nil {
+				a.storeErr(w, err)
+				return
+			}
 		}
 		if in.Arches != nil && a.OnChange != nil {
 			a.OnChange(rp.Slug) // the index lists the new architectures

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"sort"
 	"strconv"
+	"strings"
 
 	"dnfrepo/internal/store"
 )
@@ -38,8 +39,54 @@ func (r *Registry) FrontHandler() http.Handler {
 			}
 			defer r.gate.End()
 		}
+		if name, ok := tagPush(req); ok && r.OnPush != nil {
+			sw := &statusWriter{ResponseWriter: w}
+			r.app.ServeHTTP(sw, req)
+			if sw.status == http.StatusCreated {
+				if dg := sw.Header().Get("Docker-Content-Digest"); dg != "" {
+					r.OnPush(name, dg)
+				}
+			}
+			return
+		}
 		r.app.ServeHTTP(w, req)
 	})
+}
+
+// tagPush reports whether req pushes a manifest by tag (PUT /v2/<name>/manifests/<tag>), and
+// the image name. Pushes by digest (an index's platform images) are not reported on their own.
+func tagPush(req *http.Request) (string, bool) {
+	if req.Method != http.MethodPut || !strings.HasPrefix(req.URL.Path, "/v2/") {
+		return "", false
+	}
+	i := strings.LastIndex(req.URL.Path, "/manifests/")
+	if i < len("/v2/") {
+		return "", false
+	}
+	ref := req.URL.Path[i+len("/manifests/"):]
+	if ref == "" || strings.Contains(ref, ":") {
+		return "", false
+	}
+	return req.URL.Path[len("/v2/"):i], true
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusWriter) WriteHeader(code int) {
+	if s.status == 0 {
+		s.status = code
+	}
+	s.ResponseWriter.WriteHeader(code)
+}
+
+func (s *statusWriter) Write(b []byte) (int, error) {
+	if s.status == 0 {
+		s.status = http.StatusOK
+	}
+	return s.ResponseWriter.Write(b)
 }
 
 // visibleRepos lists the repos the caller may see: everything for a push token; otherwise

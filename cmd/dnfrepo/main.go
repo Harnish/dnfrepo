@@ -21,6 +21,7 @@ import (
 	"dnfrepo/internal/pipeline"
 	"dnfrepo/internal/publish"
 	"dnfrepo/internal/registry"
+	"dnfrepo/internal/scan"
 	"dnfrepo/internal/secretbox"
 	"dnfrepo/internal/serve"
 	"dnfrepo/internal/signer"
@@ -71,7 +72,12 @@ func main() {
 		}
 	}
 
-	pl := &pipeline.Service{Store: st, Publisher: pub, MaxBytes: cfg.MaxUploadBytes, RebuildTimeout: cfg.RebuildTimeout, Dedup: cfg.Dedup}
+	scanDir := filepath.Join(cfg.DataDir, "scan-staging") // image archives while they are scanned
+	os.RemoveAll(scanDir)                                 // leftovers from a crash mid-scan
+	os.MkdirAll(scanDir, 0o700)
+	scanner := &scan.Service{Store: st, RepoDir: pub.RepoDir, TempDir: scanDir,
+		Packages: scan.NewRunner(cfg.ScanCommand, cfg.ScanTimeout), Images: scan.NewRunner(cfg.ImageScanCommand, cfg.ScanTimeout)}
+	pl := &pipeline.Service{Store: st, Publisher: pub, MaxBytes: cfg.MaxUploadBytes, RebuildTimeout: cfg.RebuildTimeout, Dedup: cfg.Dedup, Scan: scanner}
 	if repos, err := st.ListRepos(ctx); err == nil {
 		for _, r := range repos {
 			if moved, err := pl.QuarantineOrphans(ctx, r.Slug); err != nil {
@@ -113,10 +119,14 @@ func main() {
 		imgm := &imagemirror.Mirrors{Store: st, Reg: reg, Box: box, HTTP: &http.Client{Transport: tr},
 			StagingDir: filepath.Join(cfg.DataDir, "image-staging")}
 		imgm.Start(ctx, 0)
-		regAPI = &api.RegistryAPI{Store: st, Reg: reg, Policy: pol, Actor: actor, PublicHost: cfg.RegistryHost, Mirrors: imgm}
+		scanner.Export = reg.ExportArchive
+		reg.OnPush = func(name, dg string) { scanner.QueueImage(context.Background(), name, dg) }
+		regAPI = &api.RegistryAPI{Store: st, Reg: reg, Policy: pol, Actor: actor, PublicHost: cfg.RegistryHost, Mirrors: imgm, Scan: scanner}
 		v2 = reg.FrontHandler()
 		log.Printf("container registry enabled (data %s)", cfg.RegistryDir)
 	}
+	scanner.Start(ctx) // after Export is set: the worker reads it
+	log.Printf("security scanning: packages %v, images %v", scanner.PackagesEnabled(), scanner.ImagesEnabled())
 	handler := api.Router(api.Deps{
 		Registry:  regAPI,
 		V2:        v2,
@@ -131,6 +141,7 @@ func main() {
 		Static:  web.Dist(),
 		Version: fmt.Sprintf("%s (build %s)", Version, Build),
 		Ready:   api.StorageCheck(cfg.DataDir, 2*time.Second),
+		Scans:   &api.Scans{Store: st, Scan: scanner},
 	})
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

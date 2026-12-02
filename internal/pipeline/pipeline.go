@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"dnfrepo/internal/rpmmeta"
+	"dnfrepo/internal/scan"
 	"dnfrepo/internal/store"
 )
 
@@ -50,6 +51,9 @@ type Service struct {
 	RebuildTimeout time.Duration
 	// Dedup hardlinks newly ingested files to an identical existing file (same sha256 and size).
 	Dedup bool
+	// Scan queues security scans of new packages and, for repos that block ingest, scans them
+	// before they are placed. Nil means no scanning.
+	Scan *scan.Service
 
 	locks sync.Map // slug -> *sync.Mutex
 }
@@ -143,6 +147,11 @@ func (s *Service) Upload(ctx context.Context, slug, filename string, r io.Reader
 	}
 	final := filepath.Join(dir, filename)
 	sum := hex.EncodeToString(h.Sum(nil))
+	// ponytail: scans under the repo lock, so a slow scanner delays other writes to this repo.
+	if ok, status := s.admit(ctx, repo, sum, tmp.Name()); !ok {
+		s.Store.AddAudit(ctx, repo.ID, actor, "scan-rejected", filename+" ("+status+")")
+		return store.Package{}, fmt.Errorf("%w: %s (%s)", ErrScanFailed, filename, status)
+	}
 	if !s.linkDup(ctx, sum, n, final) {
 		if err := os.Link(tmp.Name(), final); err != nil { // fails if the name is taken
 			if os.IsExist(err) {
@@ -161,6 +170,7 @@ func (s *Service) Upload(ctx context.Context, slug, filename string, r io.Reader
 		return store.Package{}, err
 	}
 	s.Store.AddAudit(ctx, repo.ID, actor, "uploaded", filename)
+	s.Scan.QueuePackage(ctx, sum)
 	if _, err := s.purgeLocked(ctx, repo, actor); err != nil {
 		return pkg, fmt.Errorf("package stored but purging old versions failed: %w", err)
 	}

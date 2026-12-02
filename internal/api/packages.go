@@ -28,6 +28,10 @@ func pkgErr(w http.ResponseWriter, err error) {
 		errJSON(w, 400, err.Error())
 	case errors.Is(err, pipeline.ErrTooLarge):
 		errJSON(w, 413, err.Error())
+	case errors.Is(err, pipeline.ErrScanFailed):
+		errJSON(w, 422, err.Error())
+	case errors.Is(err, pipeline.ErrScanBlocked):
+		errJSON(w, 409, err.Error())
 	default:
 		errJSON(w, 500, err.Error())
 	}
@@ -46,11 +50,12 @@ type pkgJSON struct {
 	// deb only
 	Component  string `json:"component,omitempty"`
 	LastPulled string `json:"last_pulled"`
+	Scan       string `json:"scan"` // pending, pass, fail, error; "" when never scanned
 }
 
 func toPkgJSON(p store.Package) pkgJSON {
 	return pkgJSON{p.Filename, p.Name, p.Version, p.Release, p.Arch, p.SHA256, p.Size, p.AddedAt.UTC().Format("2006-01-02T15:04:05Z"), p.OriginBatchID, p.Component,
-		p.LastPulled.UTC().Format("2006-01-02T15:04:05Z")}
+		p.LastPulled.UTC().Format("2006-01-02T15:04:05Z"), ""}
 }
 
 func (a *Packages) Routes(mux *http.ServeMux) {
@@ -65,9 +70,20 @@ func (a *Packages) Routes(mux *http.ServeMux) {
 			pkgErr(w, err)
 			return
 		}
+		digests := make([]string, len(ps))
+		for i, p := range ps {
+			digests[i] = store.PackageDigest(p.SHA256)
+		}
+		st, err := a.Pipeline.Store.ScanStatuses(r.Context(), digests)
+		if err != nil {
+			pkgErr(w, err)
+			return
+		}
 		out := []pkgJSON{}
-		for _, p := range ps {
-			out = append(out, toPkgJSON(p))
+		for i, p := range ps {
+			j := toPkgJSON(p)
+			j.Scan = st[digests[i]]
+			out = append(out, j)
 		}
 		writeJSON(w, 200, out)
 	})

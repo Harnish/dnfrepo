@@ -93,6 +93,12 @@ func (s *Service) Promote(ctx context.Context, fromSlug string, filenames []stri
 		return res, nil
 	}
 
+	if bad, err := s.unscanned(ctx, *to, todo); err != nil {
+		return res, err
+	} else if len(bad) > 0 {
+		return res, scanBlockedErr(bad)
+	}
+
 	if to.Kind == store.KindDeb {
 		d, err := s.Store.DebRepoByID(ctx, to.ID)
 		if err != nil {

@@ -6,10 +6,13 @@ export class ApiError extends Error {
 
 export type Mode = 'public' | 'ips' | 'users'
 export type Kind = 'rpm' | 'deb'
-export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; suite?: string; components?: string[]; arches?: string[] }
+export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; scan_block_ingest: boolean; scan_block_promotion: boolean; suite?: string; components?: string[]; arches?: string[] }
 /** bytes: all files; deduped: the part hardlinked to another file. total.disk counts each file once. */
 export interface Usage { repos: Record<string, { bytes: number; deduped: number }>; total: { bytes: number; disk: number } }
-export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null }
+/** '' = never scanned. fail = the scanner reported findings; error = it could not run. */
+export type ScanStatus = '' | 'pending' | 'pass' | 'fail' | 'error'
+export interface ScanResult { digest: string; kind: 'package' | 'image'; image: string; status: ScanStatus; output: string; scanned_at: string | null }
+export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null; scan: ScanStatus }
 export interface Source { id: number; kind: 'github' | 'plex'; spec: string; last_run: string | null; last_status: string; last_error: string }
 export interface RepoUser { id: number; name: string; revoked: boolean }
 export interface AuditEvent { id: number; actor: string; action: string; detail: string; at: string }
@@ -68,7 +71,11 @@ export const api = {
   repos: () => req<Repo[]>('GET', '/api/repos'),
   usage: () => req<Usage>('GET', '/api/usage'),
   createRepo: (r: { slug: string; name: string; mode: Mode; previous?: string; kind?: Kind; suite?: string; components?: string[]; arches?: string[] }) => req<Repo>('POST', '/api/repos', r),
-  updateRepo: (slug: string, r: { name?: string; mode?: Mode }) => req<unknown>('PATCH', `/api/repos/${e(slug)}`, r),
+  updateRepo: (slug: string, r: { name?: string; mode?: Mode; scan_block_ingest?: boolean; scan_block_promotion?: boolean }) => req<unknown>('PATCH', `/api/repos/${e(slug)}`, r),
+  scanConfig: () => req<{ packages: boolean; images: boolean }>('GET', '/api/scan'),
+  scanResult: (digest: string) => req<ScanResult>('GET', `/api/scans/${e(digest)}`),
+  rescanRepo: (slug: string, filename?: string) => req<{ queued: number }>('POST', `/api/repos/${e(slug)}/scan`, { filename }),
+  rescanImage: (name: string, tag: string) => req<unknown>('POST', `/api/registry/scan?name=${e(name)}&tag=${e(tag)}`),
   deleteRepo: (slug: string) => req<unknown>('DELETE', `/api/repos/${e(slug)}`),
   setPrevious: (slug: string, previous: string | null) => req<unknown>('PUT', `/api/repos/${e(slug)}/previous`, { previous }),
   setIPs: (slug: string, ips: string[]) => req<unknown>('PUT', `/api/repos/${e(slug)}/ips`, { ips }),

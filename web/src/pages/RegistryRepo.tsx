@@ -1,7 +1,9 @@
 import { Fragment, useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, fmtSize, RepoUser } from '../api'
-import { archLabel, pullCommand, sortTags, type RegistryRepoDetail } from '../registry'
+import { archLabel, pullCommand, sortTags, type RegistryRepoDetail, type RegistryTag } from '../registry'
+import { anyPending } from '../scan'
+import { ScanBadge, ScanPanel } from './Scan'
 
 export default function RegistryRepo() {
   const name = useSearchParams()[0].get('name') ?? ''
@@ -11,11 +13,19 @@ export default function RegistryRepo() {
   const [ips, setIPs] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [err, setErr] = useState('')
+  const [scanOn, setScanOn] = useState(false)
+  const [scanOpen, setScanOpen] = useState<RegistryTag | null>(null)
   const load = useCallback(() => {
     api.registryRepo(name).then((x) => { setD(x); setIPs(x.ips.join('\n')) }).catch((x) => setErr(x.message))
     api.repoUsers().then(setUsers).catch(() => {})
   }, [name])
   useEffect(() => { load() }, [load])
+  useEffect(() => { api.scanConfig().then((c) => setScanOn(c.images)).catch(() => {}) }, [])
+  useEffect(() => { // pick up background scan results
+    if (!d || !anyPending(d.tags)) return
+    const t = setTimeout(load, 5000)
+    return () => clearTimeout(t)
+  }, [d, load])
   if (!d) return <p className="muted pad">{err || 'Loading…'}</p>
 
   async function save(p: { listed?: boolean; mode?: string; ips?: string[]; user_ids?: number[] }) {
@@ -67,7 +77,7 @@ export default function RegistryRepo() {
       </div>
       <h2>Tags</h2>
       <table>
-        <thead><tr><th>Tag</th><th>Digest</th><th>Size</th><th>Created</th><th>Platforms</th><th /></tr></thead>
+        <thead><tr><th>Tag</th><th>Digest</th><th>Size</th><th>Created</th><th>Platforms</th>{scanOn && <th>Scan</th>}<th /></tr></thead>
         <tbody>
           {sortTags(d.tags).map((t) => (
             <Fragment key={t.name}>
@@ -77,6 +87,7 @@ export default function RegistryRepo() {
                 <td>{fmtSize(t.size)}</td>
                 <td>{t.created ? new Date(t.created).toLocaleString() : '—'}</td>
                 <td>{archLabel(t.arches)}</td>
+                {scanOn && <td className="nw"><ScanBadge status={t.scan} onOpen={() => setScanOpen(t)} /></td>}
                 <td>
                   <button onClick={() => navigator.clipboard?.writeText(pullCommand(t.pull))}>Copy pull</button>{' '}
                   <button onClick={() => setOpen(open === t.name ? null : t.name)}>{t.layers.length} layers</button>{' '}
@@ -84,16 +95,18 @@ export default function RegistryRepo() {
                 </td>
               </tr>
               {open === t.name && (
-                <tr><td colSpan={6}>
+                <tr><td colSpan={scanOn ? 7 : 6}>
                   <pre>{pullCommand(t.pull)}</pre>
                   {t.layers.map((l) => <div key={l.digest}><code>{l.digest.slice(7, 19)}</code> {fmtSize(l.size)}</div>)}
                 </td></tr>
               )}
             </Fragment>
           ))}
-          {d.tags.length === 0 && <tr><td colSpan={6} className="muted">No tags.</td></tr>}
+          {d.tags.length === 0 && <tr><td colSpan={scanOn ? 7 : 6} className="muted">No tags.</td></tr>}
         </tbody>
       </table>
+      {scanOpen && <ScanPanel title={`${name}:${scanOpen.name}`} digest={scanOpen.digest} onClose={() => setScanOpen(null)}
+        onRescan={async () => { await api.rescanImage(name, scanOpen.name); load() }} />}
     </>
   )
 }
