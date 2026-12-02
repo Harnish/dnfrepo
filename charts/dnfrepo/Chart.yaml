@@ -3,4 +3,4 @@ name: dnfrepo
 description: Signed dnf/yum and apt/deb repository manager with an admin UI
 type: application
 version: 0.1.0
-appVersion: "latest"
+appVersion: "1.0.0"

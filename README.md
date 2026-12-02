@@ -65,7 +65,7 @@ docker run -d --name dnfrepo -p 8080:8080 -v dnfrepo-data:/data \
   dnfrepo
 ```
 
-`VERSION` and `BUILD` are optional; without them the UI footer and the startup log show `dev (build unknown)`. The GitHub and GitLab pipelines pass the branch and commit.
+`VERSION` and `BUILD` are optional; without them the UI footer and the startup log show `dev (build unknown)`. The GitHub and GitLab pipelines pass the branch and commit; a `v*` tag on GitHub passes the tag and also pushes the image as `:1.2.3` and `:1.2`.
 
 ### Kubernetes (Helm)
 
