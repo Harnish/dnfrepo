@@ -4,7 +4,7 @@ go 1.26.10
 
 require (
 	github.com/ProtonMail/go-crypto v1.5.2
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/distribution/distribution/v3 v3.1.4
 	github.com/distribution/reference v0.6.0
 	github.com/go-jose/go-jose/v4 v4.1.9
