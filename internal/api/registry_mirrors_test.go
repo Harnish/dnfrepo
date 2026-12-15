@@ -29,6 +29,10 @@ func basicUpstream(t *testing.T) (host, digest string) {
 			w.WriteHeader(401)
 			return
 		}
+		if r.URL.Path == "/v2/a/b/tags/list" {
+			w.Write([]byte(`{"name":"a/b","tags":["latest","1.2","1.10"]}`))
+			return
+		}
 		if r.URL.Path != "/v2/a/b/manifests/latest" && r.URL.Path != "/v2/a/b/manifests/"+dg {
 			w.WriteHeader(404)
 			return
@@ -159,6 +163,21 @@ func TestMirrorAPIInspectByID(t *testing.T) {
 	json.Unmarshal(w.Body.Bytes(), &row)
 	w = r.Do("POST", "/api/registry/mirrors/inspect", fmt.Sprintf(`{"id":%d}`, row.ID))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), dg) || !strings.Contains(w.Body.String(), `"platforms":[]`) {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+}
+
+func TestMirrorAPITags(t *testing.T) {
+	r := newMirrorEnv(t, true)
+	host, _ := basicUpstream(t)
+	if w := r.Do("POST", "/api/registry/mirrors/tags", `{"upstream":"not a ref!"}`); w.Code != 400 {
+		t.Fatalf("bad ref: %d %s", w.Code, w.Body)
+	}
+	if w := r.Do("POST", "/api/registry/mirrors/tags", fmt.Sprintf(`{"upstream":%q}`, host+"/a/b")); w.Code != 502 {
+		t.Fatalf("no creds: %d %s", w.Code, w.Body)
+	}
+	w := r.Do("POST", "/api/registry/mirrors/tags", fmt.Sprintf(`{"upstream":%q,"username":"u","token":"pw"}`, host+"/a/b"))
+	if w.Code != 200 || strings.TrimSpace(w.Body.String()) != `{"tags":["1.10","1.2","latest"]}` {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
 }

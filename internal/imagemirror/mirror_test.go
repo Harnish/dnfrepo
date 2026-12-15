@@ -334,3 +334,17 @@ func TestPruneKeepsRepushedDatedTag(t *testing.T) {
 		t.Fatalf("re-pushed dated tag changed: %s", got)
 	}
 }
+
+func TestTagsNewestFirst(t *testing.T) {
+	e := setup(t)
+	e.f.bearer = true
+	for _, tag := range []string{"latest", "1.9.2", "1.10.0", "1.10.0-beta1", "2.0"} {
+		e.f.fakeSingle(t, "a/b", tag)
+	}
+	e.f.extraTags = []string{"../evil", "bad tag"}
+	// The upstream's tag in the reference is ignored: listing is for picking one.
+	got, err := e.m.Tags(context.Background(), e.f.host()+"/a/b:whatever", "", "")
+	if err != nil || strings.Join(got, ",") != "2.0,1.10.0-beta1,1.10.0,1.9.2,latest" {
+		t.Fatalf("%v %v", got, err)
+	}
+}

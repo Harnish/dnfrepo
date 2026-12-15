@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -30,8 +32,9 @@ type fakeUp struct {
 	bearer     bool
 	user, pass string
 	blobGets   int
-	stall      bool // blob requests hang until the client gives up
-	serial     int  // makes each built image unique
+	stall      bool     // blob requests hang until the client gives up
+	serial     int      // makes each built image unique
+	extraTags  []string // listed by tags/list without a manifest
 }
 
 func newFake(t *testing.T) *fakeUp {
@@ -81,6 +84,13 @@ func (f *fakeUp) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := strings.TrimPrefix(r.URL.Path, "/v2/")
+	if repo, ok := strings.CutSuffix(p, "/tags/list"); ok {
+		if !f.authorized(w, r, repo) {
+			return
+		}
+		f.tagsList(w, r, repo)
+		return
+	}
 	if i := strings.Index(p, "/manifests/"); i >= 0 {
 		repo, ref := p[:i], p[i+len("/manifests/"):]
 		if !f.authorized(w, r, repo) {
@@ -119,6 +129,32 @@ func (f *fakeUp) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(404)
+}
+
+// tagsList pages tags lexically with n/last and a Link header, as distribution does.
+func (f *fakeUp) tagsList(w http.ResponseWriter, r *http.Request, repo string) {
+	var tags []string
+	for k := range f.manifests[repo] {
+		if !strings.Contains(k, ":") {
+			tags = append(tags, k)
+		}
+	}
+	tags = append(tags, f.extraTags...)
+	sort.Strings(tags)
+	last := r.URL.Query().Get("last")
+	n, _ := strconv.Atoi(r.URL.Query().Get("n"))
+	if n <= 0 || n > 2 {
+		n = 2 // tiny pages so tests cross page boundaries
+	}
+	i := sort.SearchStrings(tags, last)
+	if last != "" && i < len(tags) && tags[i] == last {
+		i++
+	}
+	page := tags[i:min(i+n, len(tags))]
+	if i+n < len(tags) {
+		w.Header().Set("Link", fmt.Sprintf(`</v2/%s/tags/list?n=%d&last=%s>; rel="next"`, repo, n, page[len(page)-1]))
+	}
+	json.NewEncoder(w).Encode(map[string]any{"name": repo, "tags": page})
 }
 
 func (f *fakeUp) gets() int { f.mu.Lock(); defer f.mu.Unlock(); return f.blobGets }

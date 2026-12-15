@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"dnfrepo/internal/registry"
+	"dnfrepo/internal/rpmver"
 	"dnfrepo/internal/secretbox"
 	"dnfrepo/internal/store"
 )
@@ -197,6 +198,26 @@ func (m *Mirrors) Inspect(ctx context.Context, upstream, username, token string)
 		return "", nil, err
 	}
 	return m.inspect(ctx, ref, &Client{HTTP: m.HTTP, Scheme: m.Scheme, Username: username, Token: token})
+}
+
+// Tags lists the upstream image's tags, newest version first (rpm version order: tags carry no
+// dates in the registry API, so "latest" and other names sort after the versions).
+func (m *Mirrors) Tags(ctx context.Context, upstream, username, token string) ([]string, error) {
+	ref, err := ParseRef(upstream)
+	if err != nil {
+		return nil, err
+	}
+	tags, err := (&Client{HTTP: m.HTTP, Scheme: m.Scheme, Username: username, Token: token}).Tags(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	slices.SortStableFunc(tags, func(a, b string) int {
+		if c := rpmver.Compare(b, a); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	return tags, nil
 }
 
 // InspectMirror is Inspect with a stored mirror's upstream and credentials.

@@ -226,6 +226,45 @@ func (c *Client) Head(ctx context.Context, r Ref) (string, error) {
 
 var tagRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 
+var linkRE = regexp.MustCompile(`<([^>]*)>;\s*rel="?next"?`)
+
+// Tags lists the repository's tags (tags/list, following Link pagination). Only the next link's
+// query is used, so a hostile upstream cannot point the request elsewhere. Malformed tags are dropped.
+func (c *Client) Tags(ctx context.Context, r Ref) ([]string, error) {
+	out := []string{}
+	q := "n=1000"
+	for page := 0; page < 100; page++ { // ponytail: 100k tags max, plenty for a picker
+		resp, err := c.do(ctx, r, "GET", "tags/list?"+q, "")
+		if err != nil {
+			return nil, err
+		}
+		var body struct{ Tags []string }
+		err = json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&body)
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			return nil, statusErr("tag list of "+r.Name(), resp)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("upstream tag list: %w", err)
+		}
+		for _, t := range body.Tags {
+			if tagRE.MatchString(t) {
+				out = append(out, t)
+			}
+		}
+		m := linkRE.FindStringSubmatch(resp.Header.Get("Link"))
+		if m == nil {
+			break
+		}
+		u, err := url.Parse(m[1])
+		if err != nil || u.RawQuery == "" {
+			break
+		}
+		q = u.Query().Encode() // re-encoded: upstream text never reaches the request line raw
+	}
+	return out, nil
+}
+
 // checkDigest accepts only well-formed sha256 digests. Digests come from upstream manifests
 // (untrusted) and end up in request URLs and staging file names.
 func checkDigest(dg string) error {

@@ -173,6 +173,7 @@ Admin session or API token. Credentials are write-only: responses carry `has_cre
 | `DELETE /api/registry/mirrors/{id}` | stop mirroring; the local image and tags stay |
 | `POST /api/registry/mirrors/{id}/run` | check now (202; the result lands on the mirror row) |
 | `POST /api/registry/mirrors/inspect` `{"upstream":"…","username":"…","token":"…"}` or `{"id":12}` | upstream digest and platforms (`[]` for a single-platform image); `{id}` uses the stored credentials. 502 with the upstream error |
+| `POST /api/registry/mirrors/tags` `{"upstream":"…","username":"…","token":"…"}` | `{"tags":[…]}`: the upstream's tags, newest version first (rpm version order; named tags such as `latest` after versions). Any tag in `upstream` is ignored. 502 with the upstream error |
 
 ## Other endpoints
 

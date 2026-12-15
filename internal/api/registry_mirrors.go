@@ -220,6 +220,28 @@ func (a *RegistryAPI) mirrorRoutes(mux *http.ServeMux) {
 		writeJSON(w, 202, map[string]string{"status": "started"})
 	})
 
+	// tags lists an upstream's tags, newest version first, for picking the tag to follow.
+	mux.HandleFunc("POST /api/registry/mirrors/tags", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Upstream string `json:"upstream"`
+			Username string `json:"username"`
+			Token    string `json:"token"`
+		}
+		if !decode(w, r, &in) {
+			return
+		}
+		if _, err := imagemirror.ParseRef(in.Upstream); err != nil {
+			errJSON(w, 400, err.Error())
+			return
+		}
+		tags, err := a.Mirrors.Tags(r.Context(), in.Upstream, in.Username, in.Token)
+		if err != nil {
+			errJSON(w, 502, err.Error()) // upstream errors never carry the credentials
+			return
+		}
+		writeJSON(w, 200, map[string]any{"tags": tags})
+	})
+
 	mux.HandleFunc("POST /api/registry/mirrors/inspect", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			ID       int64  `json:"id"`

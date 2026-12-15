@@ -1,6 +1,6 @@
 import { FormEvent, Fragment, useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
-import { defaultLocalName, type ImageMirror } from '../registry'
+import { defaultLocalName, withTag, type ImageMirror } from '../registry'
 
 /** An image reference that wraps only after '/' or ':', never mid-name. */
 const Ref = ({ s }: { s: string }) => <>{s.split(/(?<=[/:])/).map((p, i) => <Fragment key={i}>{i > 0 && <wbr />}{p}</Fragment>)}</>
@@ -14,6 +14,7 @@ export default function ImageMirrors({ onChanged }: { onChanged: () => void }) {
   const [editing, setEditing] = useState<ImageMirror | null>(null)
   const [avail, setAvail] = useState<string[] | null>(null) // null = not loaded
   const [sel, setSel] = useState<string[]>([])
+  const [tags, setTags] = useState<string[] | null>(null) // upstream tags, newest first; null = not loaded
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
@@ -27,12 +28,12 @@ export default function ImageMirrors({ onChanged }: { onChanged: () => void }) {
     try { await fn(); if (ok) setMsg(ok) } catch (x) { setErr((x as Error).message) }
   }
 
-  function reset() { setF(blank); setEditing(null); setAvail(null); setSel([]) }
+  function reset() { setF(blank); setEditing(null); setAvail(null); setSel([]); setTags(null) }
 
   function edit(m: ImageMirror) {
     setEditing(m)
     setF({ upstream: `${m.upstream}:${m.tag}`, local: m.local_name, localTouched: true, keep: m.keep, username: m.username, token: '' })
-    setSel(m.platforms); setAvail(null)
+    setSel(m.platforms); setAvail(null); setTags(null)
   }
 
   async function loadPlatforms() {
@@ -43,6 +44,15 @@ export default function ImageMirrors({ onChanged }: { onChanged: () => void }) {
         : await api.inspectUpstream({ upstream: f.upstream, username: f.username || undefined, token: f.token || undefined })
       setAvail(info.platforms)
       setSel((s) => s.filter((p) => info.platforms.includes(p)))
+    })
+    setBusy(false)
+  }
+
+  async function loadTags() {
+    setBusy(true)
+    await run(async () => {
+      const r = await api.upstreamTags({ upstream: f.upstream, username: f.username || undefined, token: f.token || undefined })
+      setTags(r.tags)
     })
     setBusy(false)
   }
@@ -92,8 +102,18 @@ export default function ImageMirrors({ onChanged }: { onChanged: () => void }) {
         <div className="row">
           <label>Upstream image
             <input value={f.upstream} disabled={!!editing} required placeholder="docker.io/plexinc/pms-docker:latest"
-              onChange={(e) => setF({ ...f, upstream: e.target.value, local: f.localTouched ? f.local : defaultLocalName(e.target.value) })} />
+              onChange={(e) => { setF({ ...f, upstream: e.target.value, local: f.localTouched ? f.local : defaultLocalName(e.target.value) }); setTags(null) }} />
           </label>
+          {!editing && (
+            <label>Tag
+              {tags === null
+                ? <button type="button" disabled={busy || !f.upstream} onClick={loadTags}>{busy ? 'Loading…' : 'Load tags'}</button>
+                : <select value="" onChange={(e) => { if (e.target.value) { setF({ ...f, upstream: withTag(f.upstream, e.target.value) }); setAvail(null) } }}>
+                    <option value="">{tags.length ? `Pick one of ${tags.length} (newest first)` : 'No tags upstream'}</option>
+                    {tags.map((t) => <option key={t} value={t}>{t}</option>)}
+                  </select>}
+            </label>
+          )}
           <label>Local name
             <input value={f.local} disabled={!!editing} required onChange={(e) => setF({ ...f, local: e.target.value, localTouched: true })} />
           </label>

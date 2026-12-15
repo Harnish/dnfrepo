@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { archLabel, defaultLocalName, isOpenPath, pullCommand, sortTags, type RegistryTag } from './registry'
+import { archLabel, defaultLocalName, isOpenPath, pullCommand, sortTags, withTag, type RegistryTag } from './registry'
 
 const tag = (name: string, created: string | null): RegistryTag =>
   ({ name, digest: 'sha256:' + name, size: 1, created, arches: [], layers: [], pull: '', scan: '' })
@@ -47,5 +47,14 @@ describe('defaultLocalName', () => {
     expect(defaultLocalName('ghcr.io/a/b:1')).toBe('a/b')
     expect(defaultLocalName('localhost:5000/x')).toBe('x')
     expect(defaultLocalName('  ')).toBe('')
+  })
+})
+
+describe('withTag', () => {
+  it('replaces or adds the tag, leaving a registry port alone', () => {
+    expect(withTag('docker.io/plexinc/pms-docker:latest', '1.2')).toBe('docker.io/plexinc/pms-docker:1.2')
+    expect(withTag('nginx', '1.27')).toBe('nginx:1.27')
+    expect(withTag('localhost:5000/a/b', 'v1')).toBe('localhost:5000/a/b:v1')
+    expect(withTag(' localhost:5000/a/b:old ', 'v2')).toBe('localhost:5000/a/b:v2')
   })
 })

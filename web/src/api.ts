@@ -122,6 +122,7 @@ export const api = {
   updateImageMirror: (id: number, v: { platforms: string[]; keep: number; username?: string; token?: string }) => req<ImageMirror>('PUT', `/api/registry/mirrors/${id}`, v),
   deleteImageMirror: (id: number) => req<unknown>('DELETE', `/api/registry/mirrors/${id}`),
   runImageMirror: (id: number) => req<unknown>('POST', `/api/registry/mirrors/${id}/run`),
+  upstreamTags: (v: { upstream: string; username?: string; token?: string }) => req<{ tags: string[] }>('POST', '/api/registry/mirrors/tags', v),
   inspectUpstream: (v: { id: number } | { upstream: string; username?: string; token?: string }) => req<UpstreamInfo>('POST', '/api/registry/mirrors/inspect', v),
   pushTokens: () => req<PushTokenRow[]>('GET', '/api/registry/push-tokens'),
   createPushToken: (name: string) => req<{ id: number; name: string; token: string }>('POST', '/api/registry/push-tokens', { name }),

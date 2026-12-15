@@ -33,6 +33,14 @@ export interface ImageMirror {
 }
 export interface UpstreamInfo { digest: string; platforms: string[] }
 
+/** ref with its tag set to tag (a digest or a ':' in the registry host is not a tag). */
+export function withTag(ref: string, tag: string): string {
+  const s = ref.trim().split('@')[0]
+  const slash = s.lastIndexOf('/')
+  const colon = s.lastIndexOf(':')
+  return (colon > slash ? s.slice(0, colon) : s) + ':' + tag
+}
+
 /** Local image name the server will default to: registry host and tag dropped; Docker Hub
  *  official images get library/. Mirrors imagemirror.Ref.DefaultLocalName for form prefill. */
 export function defaultLocalName(ref: string): string {

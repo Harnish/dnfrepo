@@ -244,7 +244,7 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `GET/POST /api/registry/gc` | registry garbage collection status / run |
 | `GET/POST /api/registry/push-tokens`, `DELETE .../push-tokens/{id}` | registry push tokens |
 | `GET /api/public/registry/repos`, `GET /api/public/registry/repo?name=` | public, read-only list of Listed images (no auth) |
-| `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect` | registry image mirrors (see docs/api.md) |
+| `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect`, `POST .../mirrors/tags` | registry image mirrors (see docs/api.md) |
 | `GET /api/version` | running version and build, e.g. `{"version":"v1.4.0 (build 27ac652)"}` |
 | `GET /api/scan` | which kinds are scanned: `{"packages":true,"images":false}` |
 | `GET /api/scans/{digest}` | one scan: status, scanner output, time. `{digest}` is `sha256:<hex>` (package sha256 or image manifest digest) |
