@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"dnfrepo/internal/registry/registrytest"
+	"dnfrepo/internal/store"
 )
 
 func TestOnPushFiresForTagPushesAndImports(t *testing.T) {
@@ -42,6 +43,48 @@ func TestOnPushIgnoresFailedAndDigestPushes(t *testing.T) {
 	}
 	if called {
 		t.Fatal("OnPush fired for a refused push")
+	}
+}
+
+func TestAutoLatestFollowsShaTags(t *testing.T) {
+	r := newTestReg(t)
+	ctx := context.Background()
+	push := func(repo, tag string) string {
+		t.Helper()
+		d, st := pushImage(t, r.Srv.URL, repo, tag, "ci", "ptok")
+		if st != 0 {
+			t.Fatalf("push %s:%s: %d", repo, tag, st)
+		}
+		return d
+	}
+	latest := func(repo string) string {
+		d, _ := r.Reg.TagDigest(ctx, repo, "latest")
+		return d
+	}
+	r.F.rows["on"] = store.RegistryRepo{Name: "on", Mode: store.ModePublic, Exists: true, AutoLatest: true}
+
+	push("off", "841d583")
+	if d := latest("off"); d != "" {
+		t.Fatalf("latest set on an image without auto latest: %s", d)
+	}
+	for _, tag := range []string{"dev", "v1.2.3", "abc123", "841d583-dirty"} { // not commit SHAs
+		push("on", tag)
+		if d := latest("on"); d != "" {
+			t.Fatalf("tag %s moved latest to %s", tag, d)
+		}
+	}
+	for _, tag := range []string{"841d583", "841d583662047f93a7337a600e7f4f7ba2cb9bf7", "sha-0aedbe4", "841d583"} {
+		if d := push("on", tag); latest("on") != d {
+			t.Fatalf("after %s: latest is %q, want %s", tag, latest("on"), d)
+		}
+	}
+	want := latest("on")
+	push("on", "dev")
+	if _, st := pushImage(t, r.Srv.URL, "on", "1234567", "ci", "wrong"); st == 0 {
+		t.Fatal("bad credentials pushed")
+	}
+	if latest("on") != want {
+		t.Fatal("latest moved without a successful SHA push")
 	}
 }
 

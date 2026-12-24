@@ -24,7 +24,7 @@ func TestRegistryRepoDefaults(t *testing.T) {
 		}
 	}
 	r, _ = s.RegistryRepoByName(ctx, "a/b")
-	if !r.Exists || r.Mode != store.ModePublic || r.Listed {
+	if !r.Exists || r.Mode != store.ModePublic || r.Listed || r.AutoLatest {
 		t.Fatalf("%+v", r)
 	}
 	if all, _ := s.ListRegistryRepos(ctx); len(all) != 1 {
@@ -35,13 +35,16 @@ func TestRegistryRepoDefaults(t *testing.T) {
 func TestSetRegistryRepoRejectsBadMode(t *testing.T) {
 	s := storetest.New(t)
 	ctx := context.Background()
-	if err := s.SetRegistryRepo(ctx, "x", true, "nope"); !errors.Is(err, store.ErrBadMode) {
+	if err := s.SetRegistryRepo(ctx, "x", true, false, "nope"); !errors.Is(err, store.ErrBadMode) {
 		t.Fatalf("got %v", err)
 	}
-	if err := s.SetRegistryRepo(ctx, "x", true, store.ModeUsers); err != nil {
+	if err := s.SetRegistryRepo(ctx, "x", true, true, store.ModeUsers); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ := s.RegistryRepoByName(ctx, "x"); !r.Listed || r.Mode != store.ModeUsers || !r.Exists {
+	if all, _ := s.ListRegistryRepos(ctx); len(all) != 1 || !all[0].AutoLatest {
+		t.Fatalf("%+v", all)
+	}
+	if r, _ := s.RegistryRepoByName(ctx, "x"); !r.Listed || !r.AutoLatest || r.Mode != store.ModeUsers || !r.Exists {
 		t.Fatalf("%+v", r)
 	}
 }

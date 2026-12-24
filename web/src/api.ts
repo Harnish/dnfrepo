@@ -112,7 +112,7 @@ export const api = {
   revokeRepoUser: (id: number) => req<unknown>('DELETE', `/api/repo-users/${id}`),
   registryRepos: () => req<RegistryRepoRow[]>('GET', '/api/registry/repos'),
   registryRepo: (name: string) => req<RegistryRepoDetail>('GET', `/api/registry/repo?name=${e(name)}`),
-  setRegistryRepo: (name: string, v: { listed: boolean; mode: string; ips: string[]; user_ids: number[] }) => req<unknown>('PUT', `/api/registry/repo?name=${e(name)}`, v),
+  setRegistryRepo: (name: string, v: { listed: boolean; auto_latest: boolean; mode: string; ips: string[]; user_ids: number[] }) => req<unknown>('PUT', `/api/registry/repo?name=${e(name)}`, v),
   deleteRegistryRepo: (name: string) => req<unknown>('DELETE', `/api/registry/repo?name=${e(name)}`),
   deleteRegistryTag: (name: string, tag: string) => req<unknown>('DELETE', `/api/registry/tag?name=${e(name)}&tag=${e(tag)}`),
   startGC: () => req<unknown>('POST', '/api/registry/gc'),

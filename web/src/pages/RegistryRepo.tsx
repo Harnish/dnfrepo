@@ -28,10 +28,10 @@ export default function RegistryRepo() {
   }, [d, load])
   if (!d) return <p className="muted pad">{err || 'Loading…'}</p>
 
-  async function save(p: { listed?: boolean; mode?: string; ips?: string[]; user_ids?: number[] }) {
+  async function save(p: { listed?: boolean; auto_latest?: boolean; mode?: string; ips?: string[]; user_ids?: number[] }) {
     setErr('')
     try {
-      await api.setRegistryRepo(name, { listed: p.listed ?? d!.listed, mode: p.mode ?? d!.mode, ips: p.ips ?? d!.ips, user_ids: p.user_ids ?? d!.user_ids })
+      await api.setRegistryRepo(name, { listed: p.listed ?? d!.listed, auto_latest: p.auto_latest ?? d!.auto_latest, mode: p.mode ?? d!.mode, ips: p.ips ?? d!.ips, user_ids: p.user_ids ?? d!.user_ids })
       load()
     } catch (x) { setErr((x as Error).message) }
   }
@@ -40,7 +40,7 @@ export default function RegistryRepo() {
     try { await api.deleteRegistryTag(name, tag); load() } catch (x) { setErr((x as Error).message) }
   }
   async function forget() {
-    if (!confirm(`Remove the settings for ${name}? It goes back to public and unlisted.`)) return
+    if (!confirm(`Remove the settings for ${name}? It goes back to public and unlisted, with auto latest off.`)) return
     try { await api.deleteRegistryRepo(name); nav('/registry') } catch (x) { setErr((x as Error).message) }
   }
 
@@ -51,6 +51,7 @@ export default function RegistryRepo() {
       {err && <p className="error">{err}</p>}
       <div className="card">
         <label className="inline"><input type="checkbox" checked={d.listed} onChange={(e) => save({ listed: e.target.checked })} /> Listed on the public page</label>
+        <label className="inline"><input type="checkbox" checked={d.auto_latest} onChange={(e) => save({ auto_latest: e.target.checked })} /> Auto latest: move <code>latest</code> to each pushed commit-SHA tag</label>
         <label>Pull access
           <select value={d.mode} onChange={(e) => save({ mode: e.target.value })}>
             <option value="public">public</option><option value="ips">ips</option><option value="users">users</option>

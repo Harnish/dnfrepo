@@ -1,10 +1,13 @@
 package registry
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -50,12 +53,19 @@ func (r *Registry) FrontHandler() http.Handler {
 			}
 			defer r.gate.End()
 		}
-		if name, ok := tagPush(req); ok && r.OnPush != nil {
+		if name, tag, ok := tagPush(req); ok {
 			sw := &statusWriter{ResponseWriter: w}
 			r.app.ServeHTTP(sw, req)
 			if sw.status == http.StatusCreated {
 				if dg := sw.Header().Get("Docker-Content-Digest"); dg != "" {
-					r.OnPush(name, dg)
+					if shaTag.MatchString(tag) {
+						if err := r.autoLatest(context.WithoutCancel(req.Context()), name, tag); err != nil {
+							log.Printf("registry: auto latest %s:%s: %v", name, tag, err) // the push itself succeeded
+						}
+					}
+					if r.OnPush != nil {
+						r.OnPush(name, dg)
+					}
 				}
 			}
 			return
@@ -64,21 +74,43 @@ func (r *Registry) FrontHandler() http.Handler {
 	})
 }
 
+// shaTag matches tags that name a git commit: 7 to 40 hex digits, optionally with the "sha-"
+// prefix docker/metadata-action adds.
+var shaTag = regexp.MustCompile(`^(sha-)?[0-9a-f]{7,40}$`)
+
+// autoLatest points name's "latest" tag at what tag points at, if the image has that setting on.
+// The caller holds the write gate, so garbage collection cannot run in between.
+func (r *Registry) autoLatest(ctx context.Context, name, tag string) error {
+	row, err := r.policy.Store.RegistryRepoByName(ctx, name)
+	if err != nil || !row.AutoLatest {
+		return err
+	}
+	rp, err := r.repository(ctx, name)
+	if err != nil {
+		return err
+	}
+	d, err := rp.Tags(ctx).Get(ctx, tag)
+	if err != nil {
+		return err
+	}
+	return rp.Tags(ctx).Tag(ctx, "latest", d)
+}
+
 // tagPush reports whether req pushes a manifest by tag (PUT /v2/<name>/manifests/<tag>), and
-// the image name. Pushes by digest (an index's platform images) are not reported on their own.
-func tagPush(req *http.Request) (string, bool) {
+// the image name and tag. Pushes by digest (an index's platform images) are not reported on their own.
+func tagPush(req *http.Request) (name, tag string, ok bool) {
 	if req.Method != http.MethodPut || !strings.HasPrefix(req.URL.Path, "/v2/") {
-		return "", false
+		return "", "", false
 	}
 	i := strings.LastIndex(req.URL.Path, "/manifests/")
 	if i < len("/v2/") {
-		return "", false
+		return "", "", false
 	}
 	ref := req.URL.Path[i+len("/manifests/"):]
 	if ref == "" || strings.Contains(ref, ":") {
-		return "", false
+		return "", "", false
 	}
-	return req.URL.Path[len("/v2/"):i], true
+	return req.URL.Path[len("/v2/"):i], ref, true
 }
 
 type statusWriter struct {

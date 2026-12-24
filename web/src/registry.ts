@@ -1,8 +1,8 @@
 import type { ScanStatus } from './api'
 export interface RegistryLayer { digest: string; size: number }
 export interface RegistryTag { name: string; digest: string; size: number; created: string | null; arches: string[]; layers: RegistryLayer[]; pull: string; scan: ScanStatus }
-export interface RegistryRepoRow { name: string; listed: boolean; mode: 'public' | 'ips' | 'users'; tags: number; empty: boolean }
-export interface RegistryRepoDetail { name: string; listed: boolean; mode: 'public' | 'ips' | 'users'; ips: string[]; user_ids: number[]; tags: RegistryTag[] }
+export interface RegistryRepoRow { name: string; listed: boolean; auto_latest: boolean; mode: 'public' | 'ips' | 'users'; tags: number; empty: boolean }
+export interface RegistryRepoDetail { name: string; listed: boolean; auto_latest: boolean; mode: 'public' | 'ips' | 'users'; ips: string[]; user_ids: number[]; tags: RegistryTag[] }
 export interface PublicRepoRow { name: string; tags: number }
 export interface PushTokenRow { id: number; name: string; revoked: boolean; created_by: string; created_at: string }
 export interface GCStatus { state: 'idle' | 'running' | 'done' | 'aborted'; removed: number; bytes_freed: number; duration_ms: number; error: string }

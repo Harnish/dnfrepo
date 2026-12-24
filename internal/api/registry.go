@@ -114,7 +114,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			if !ok {
 				row = store.RegistryRepo{Name: n, Mode: store.ModePublic}
 			}
-			item := map[string]any{"name": n, "listed": row.Listed, "mode": row.Mode, "tags": 0, "empty": empty}
+			item := map[string]any{"name": n, "listed": row.Listed, "auto_latest": row.AutoLatest, "mode": row.Mode, "tags": 0, "empty": empty}
 			if !empty {
 				if ts, err := a.Reg.TagNames(r.Context(), n); err == nil {
 					item["tags"] = len(ts)
@@ -167,17 +167,18 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 		if ids == nil {
 			ids = []int64{}
 		}
-		writeJSON(w, 200, map[string]any{"name": name, "listed": row.Listed, "mode": row.Mode,
+		writeJSON(w, 200, map[string]any{"name": name, "listed": row.Listed, "auto_latest": row.AutoLatest, "mode": row.Mode,
 			"ips": strs, "user_ids": ids, "tags": ts})
 	})
 
 	mux.HandleFunc("PUT /api/registry/repo", func(w http.ResponseWriter, r *http.Request) {
 		name := r.URL.Query().Get("name")
 		var in struct {
-			Listed  bool             `json:"listed"`
-			Mode    store.AccessMode `json:"mode"`
-			IPs     []string         `json:"ips"`
-			UserIDs []int64          `json:"user_ids"`
+			Listed     bool             `json:"listed"`
+			AutoLatest bool             `json:"auto_latest"`
+			Mode       store.AccessMode `json:"mode"`
+			IPs        []string         `json:"ips"`
+			UserIDs    []int64          `json:"user_ids"`
 		}
 		if !validName(name) {
 			errJSON(w, 400, "bad image name")
@@ -208,7 +209,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			ps = append(ps, p)
 		}
 		ctx := r.Context()
-		if err := a.Store.SetRegistryRepo(ctx, name, in.Listed, in.Mode); err != nil {
+		if err := a.Store.SetRegistryRepo(ctx, name, in.Listed, in.AutoLatest, in.Mode); err != nil {
 			errJSON(w, 500, "internal error")
 			return
 		}
@@ -220,7 +221,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			errJSON(w, 500, "internal error")
 			return
 		}
-		a.log(r, "settings "+name+" listed="+strconv.FormatBool(in.Listed)+" mode="+string(in.Mode))
+		a.log(r, "settings "+name+" listed="+strconv.FormatBool(in.Listed)+" auto_latest="+strconv.FormatBool(in.AutoLatest)+" mode="+string(in.Mode))
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 

@@ -25,11 +25,11 @@ export default function Registry() {
     return () => clearInterval(t)
   }, [gc?.state, load])
 
-  async function save(r: RegistryRepoRow, listed: boolean, mode: string) {
+  async function save(r: RegistryRepoRow, v: { listed?: boolean; auto_latest?: boolean; mode?: string }) {
     setErr('')
     try {
       const d = await api.registryRepo(r.name).catch(() => null)
-      await api.setRegistryRepo(r.name, { listed, mode, ips: d?.ips ?? [], user_ids: d?.user_ids ?? [] })
+      await api.setRegistryRepo(r.name, { listed: r.listed, auto_latest: r.auto_latest, mode: r.mode, ...v, ips: d?.ips ?? [], user_ids: d?.user_ids ?? [] })
       load()
     } catch (x) { setErr((x as Error).message) }
   }
@@ -52,22 +52,23 @@ export default function Registry() {
       {tab === 'images' && <>
       {repos.length > 0 && <FilterBox {...imgT.filter} />}
       <table>
-        <thead><tr><SortTh k="name" label="Image" t={imgT} /><SortTh k="tags" label="Tags" t={imgT} /><th>Listed</th><SortTh k="mode" label="Pull access" t={imgT} /></tr></thead>
+        <thead><tr><SortTh k="name" label="Image" t={imgT} /><SortTh k="tags" label="Tags" t={imgT} /><th>Listed</th><th>Auto latest</th><SortTh k="mode" label="Pull access" t={imgT} /></tr></thead>
         <tbody>
           {imgT.pg.items.map((r) => (
             <tr key={r.name}>
               <td><Link to={`/registry/repo?name=${encodeURIComponent(r.name)}`}>{r.name}</Link>{r.empty && <span className="badge"> no images</span>}</td>
               <td>{r.tags}</td>
-              <td><input type="checkbox" checked={r.listed} onChange={(e) => save(r, e.target.checked, r.mode)} aria-label={`list ${r.name}`} /></td>
+              <td><input type="checkbox" checked={r.listed} onChange={(e) => save(r, { listed: e.target.checked })} aria-label={`list ${r.name}`} /></td>
+              <td><input type="checkbox" checked={r.auto_latest} onChange={(e) => save(r, { auto_latest: e.target.checked })} aria-label={`auto latest ${r.name}`} /></td>
               <td>
-                <select value={r.mode} onChange={(e) => save(r, r.listed, e.target.value)}>
+                <select value={r.mode} onChange={(e) => save(r, { mode: e.target.value })}>
                   <option value="public">public</option><option value="ips">ips</option><option value="users">users</option>
                 </select>
               </td>
             </tr>
           ))}
-          {repos.length > 0 && imgT.pg.total === 0 && <tr><td colSpan={4} className="muted">No matches.</td></tr>}
-          {repos.length === 0 && <tr><td colSpan={4} className="muted">No images yet. Push one with a push token, or add a mirror.</td></tr>}
+          {repos.length > 0 && imgT.pg.total === 0 && <tr><td colSpan={5} className="muted">No matches.</td></tr>}
+          {repos.length === 0 && <tr><td colSpan={5} className="muted">No images yet. Push one with a push token, or add a mirror.</td></tr>}
         </tbody>
       </table>
       <Pager {...imgT.pg} />
