@@ -193,6 +193,22 @@ func TestBaseChallengesAnonymousCallers(t *testing.T) {
 	}
 }
 
+// An admin API token never works here, so login fails instead of the first push. Other
+// credentials still pass: a repo user's token cannot be judged without an image name.
+func TestLoginRefusesAdminAPIToken(t *testing.T) {
+	r := newTestReg(t)
+	resp, body := do(t, "GET", r.Srv.URL+"/v2/", "ci", "dnfr_abc", nil, nil)
+	if resp.StatusCode != 401 || !strings.HasPrefix(resp.Header.Get("WWW-Authenticate"), "Basic ") {
+		t.Fatalf("admin token: %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
+	}
+	if !strings.Contains(string(body), "push token") {
+		t.Fatalf("body does not explain the refusal: %s", body)
+	}
+	if resp, _ := do(t, "GET", r.Srv.URL+"/v2/", "alice", "utok", nil, nil); resp.StatusCode != 200 {
+		t.Fatalf("repo user: %d", resp.StatusCode)
+	}
+}
+
 func TestCatalogWithUserCredsIsNotCounted(t *testing.T) {
 	r := seedMix(t)
 	for i := 0; i < 30; i++ {

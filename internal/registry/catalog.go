@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"dnfrepo/internal/adminauth"
 	"dnfrepo/internal/store"
 )
 
@@ -29,6 +30,16 @@ func (r *Registry) FrontHandler() http.Handler {
 			w.Header().Set("WWW-Authenticate", `Basic realm="dnfrepo registry"`)
 			w.Header().Set("Docker-Distribution-Api-Version", "registry/2.0")
 			http.Error(w, "authentication required", http.StatusUnauthorized)
+			return
+		}
+		if _, pass, _ := req.BasicAuth(); req.URL.Path == "/v2/" && strings.HasPrefix(pass, adminauth.TokenPrefix) {
+			// Clients log in by probing /v2/. An admin API token can never push or pull here, so
+			// refuse it now rather than on the first push.
+			w.Header().Set("WWW-Authenticate", `Basic realm="dnfrepo registry"`)
+			w.Header().Set("Docker-Distribution-Api-Version", "registry/2.0")
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusUnauthorized)
+			fmt.Fprint(w, `{"errors":[{"code":"UNAUTHORIZED","message":"this is an admin API token; the registry needs a push token or a repo user's token"}]}`)
 			return
 		}
 		if req.Method != http.MethodGet && req.Method != http.MethodHead {

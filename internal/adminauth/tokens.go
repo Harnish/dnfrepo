@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-const tokenPrefix = "dnfr_"
+// TokenPrefix starts every admin API token, so other endpoints can recognize one.
+const TokenPrefix = "dnfr_"
 
 // Token is an API token's public record; the secret is never stored or returned again.
 type Token struct {
@@ -30,7 +31,7 @@ func (s *Service) CreateToken(ctx context.Context, name, by string) (int64, stri
 	if name == "" || len(name) > 64 {
 		return 0, "", fmt.Errorf("name must be 1-64 characters")
 	}
-	tok := tokenPrefix + randToken()
+	tok := TokenPrefix + randToken()
 	var id int64
 	err := s.st.Pool().QueryRow(ctx, `INSERT INTO admin_tokens(name, token_hash, created_by) VALUES($1,$2,$3) RETURNING id`,
 		name, hashToken(tok), by).Scan(&id)
