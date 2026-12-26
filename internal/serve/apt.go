@@ -40,6 +40,9 @@ func (d Deps) aptFile(w http.ResponseWriter, r *http.Request, repo store.Repo, p
 		http.NotFound(w, r)
 		return
 	}
+	if parts[0] == "pool" && d.redirected(w, r, repo, parts[2]) {
+		return
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		http.NotFound(w, r)

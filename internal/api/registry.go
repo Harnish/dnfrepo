@@ -14,6 +14,7 @@ import (
 	"github.com/distribution/reference"
 
 	"dnfrepo/internal/imagemirror"
+	"dnfrepo/internal/offload"
 	"dnfrepo/internal/registry"
 	"dnfrepo/internal/scan"
 	"dnfrepo/internal/store"
@@ -29,6 +30,7 @@ type RegistryAPI struct {
 	PublicHost string               // host shown in pull commands
 	Mirrors    *imagemirror.Mirrors // nil: no image mirror routes
 	Scan       *scan.Service        // nil or no image runner: images are not scanned
+	Offload    *offload.Service     // nil: no download bucket
 }
 
 type regTag struct {
@@ -114,7 +116,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			if !ok {
 				row = store.RegistryRepo{Name: n, Mode: store.ModePublic}
 			}
-			item := map[string]any{"name": n, "listed": row.Listed, "auto_latest": row.AutoLatest, "mode": row.Mode, "tags": 0, "empty": empty}
+			item := map[string]any{"name": n, "listed": row.Listed, "auto_latest": row.AutoLatest, "offload": row.Offload, "mode": row.Mode, "tags": 0, "empty": empty}
 			if !empty {
 				if ts, err := a.Reg.TagNames(r.Context(), n); err == nil {
 					item["tags"] = len(ts)
@@ -167,7 +169,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 		if ids == nil {
 			ids = []int64{}
 		}
-		writeJSON(w, 200, map[string]any{"name": name, "listed": row.Listed, "auto_latest": row.AutoLatest, "mode": row.Mode,
+		writeJSON(w, 200, map[string]any{"name": name, "listed": row.Listed, "auto_latest": row.AutoLatest, "offload": row.Offload, "mode": row.Mode,
 			"ips": strs, "user_ids": ids, "tags": ts})
 	})
 
@@ -176,6 +178,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 		var in struct {
 			Listed     bool             `json:"listed"`
 			AutoLatest bool             `json:"auto_latest"`
+			Offload    bool             `json:"offload"`
 			Mode       store.AccessMode `json:"mode"`
 			IPs        []string         `json:"ips"`
 			UserIDs    []int64          `json:"user_ids"`
@@ -209,7 +212,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			ps = append(ps, p)
 		}
 		ctx := r.Context()
-		if err := a.Store.SetRegistryRepo(ctx, name, in.Listed, in.AutoLatest, in.Mode); err != nil {
+		if err := a.Store.SetRegistryRepo(ctx, store.RegistryRepo{Name: name, Listed: in.Listed, AutoLatest: in.AutoLatest, Offload: in.Offload, Mode: in.Mode}); err != nil {
 			errJSON(w, 500, "internal error")
 			return
 		}
@@ -221,7 +224,8 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 			errJSON(w, 500, "internal error")
 			return
 		}
-		a.log(r, "settings "+name+" listed="+strconv.FormatBool(in.Listed)+" auto_latest="+strconv.FormatBool(in.AutoLatest)+" mode="+string(in.Mode))
+		a.Offload.Kick()
+		a.log(r, "settings "+name+" listed="+strconv.FormatBool(in.Listed)+" auto_latest="+strconv.FormatBool(in.AutoLatest)+" offload="+strconv.FormatBool(in.Offload)+" mode="+string(in.Mode))
 		writeJSON(w, 200, map[string]string{"status": "ok"})
 	})
 

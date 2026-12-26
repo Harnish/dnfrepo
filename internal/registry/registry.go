@@ -21,6 +21,8 @@ import (
 type Config struct {
 	Root   string
 	Policy *Policy
+	// Redirect, when set, may send blob downloads elsewhere (the S3 bucket).
+	Redirect RedirectFunc
 }
 
 // Registry is an embedded Distribution registry whose access control is a Policy.
@@ -31,6 +33,7 @@ type Registry struct {
 	policy *Policy
 	gate   *Gate
 	gc     gcState
+	root   string
 
 	// OnPush, when set, is called with an image name and manifest digest after a tag is
 	// pushed or imported (e.g. to queue a security scan). It must not block.
@@ -51,6 +54,9 @@ func New(ctx context.Context, c Config) (reg *Registry, err error) {
 		"delete":     configuration.Parameters{"enabled": true},
 	}
 	cfg.Auth = configuration.Auth{authName: configuration.Parameters{"policy": c.Policy}}
+	if c.Redirect != nil {
+		cfg.Middleware = map[string][]configuration.Middleware{"storage": {{Name: redirectName, Options: configuration.Parameters{"redirect": c.Redirect}}}}
+	}
 	cfg.HTTP.Secret = hex.EncodeToString(secret) // signs upload state; per process is fine for one replica
 	cfg.Log.AccessLog.Disabled = true
 	logrus.SetLevel(logrus.ErrorLevel) // distribution logs every request at info and every 401 at warn
@@ -68,7 +74,7 @@ func New(ctx context.Context, c Config) (reg *Registry, err error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &Registry{app: handlers.NewApp(ctx, cfg), ns: ns, drv: drv, policy: c.Policy, gate: &Gate{}}
+	r := &Registry{app: handlers.NewApp(ctx, cfg), ns: ns, drv: drv, policy: c.Policy, gate: &Gate{}, root: c.Root}
 	c.Policy.Exists = r.exists
 	return r, nil
 }

@@ -35,10 +35,10 @@ func TestRegistryRepoDefaults(t *testing.T) {
 func TestSetRegistryRepoRejectsBadMode(t *testing.T) {
 	s := storetest.New(t)
 	ctx := context.Background()
-	if err := s.SetRegistryRepo(ctx, "x", true, false, "nope"); !errors.Is(err, store.ErrBadMode) {
+	if err := s.SetRegistryRepo(ctx, store.RegistryRepo{Name: "x", Listed: true, Mode: "nope"}); !errors.Is(err, store.ErrBadMode) {
 		t.Fatalf("got %v", err)
 	}
-	if err := s.SetRegistryRepo(ctx, "x", true, true, store.ModeUsers); err != nil {
+	if err := s.SetRegistryRepo(ctx, store.RegistryRepo{Name: "x", Listed: true, AutoLatest: true, Mode: store.ModeUsers}); err != nil {
 		t.Fatal(err)
 	}
 	if all, _ := s.ListRegistryRepos(ctx); len(all) != 1 || !all[0].AutoLatest {

@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"dnfrepo/internal/offload"
 	"dnfrepo/internal/publish"
 	"dnfrepo/internal/store"
 )
 
 // Repos serves repo CRUD, pipeline links, and IP allowlists.
 type Repos struct {
+	Offload  *offload.Service // nil: no download bucket
 	Store    *store.Store
 	DataDir  string
 	OnChange func(slug string) // called after a repo is created; wired to Publisher.Rebuild
@@ -33,6 +35,7 @@ type repoJSON struct {
 
 	ScanBlockIngest    bool `json:"scan_block_ingest"`
 	ScanBlockPromotion bool `json:"scan_block_promotion"`
+	Offload            bool `json:"offload"`
 
 	// deb repos only
 	Suite      string   `json:"suite,omitempty"`
@@ -42,7 +45,7 @@ type repoJSON struct {
 
 func (a *Repos) toJSON(r *http.Request, rp store.Repo, byID map[int64]string) (repoJSON, error) {
 	out := repoJSON{Kind: rp.Kind, Slug: rp.Slug, Name: rp.Name, Mode: string(rp.Mode), IPs: []string{},
-		ScanBlockIngest: rp.ScanBlockIngest, ScanBlockPromotion: rp.ScanBlockPromotion}
+		ScanBlockIngest: rp.ScanBlockIngest, ScanBlockPromotion: rp.ScanBlockPromotion, Offload: rp.Offload}
 	if rp.Kind == store.KindDeb {
 		d, err := a.Store.DebRepoByID(r.Context(), rp.ID)
 		if err != nil {
@@ -210,6 +213,7 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			Arches             []string
 			ScanBlockIngest    *bool `json:"scan_block_ingest"`
 			ScanBlockPromotion *bool `json:"scan_block_promotion"`
+			Offload            *bool
 		}
 		if !decode(w, r, &in) {
 			return
@@ -255,6 +259,13 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 				a.storeErr(w, err)
 				return
 			}
+		}
+		if in.Offload != nil {
+			if err := a.Store.SetRepoOffload(r.Context(), rp.ID, *in.Offload); err != nil {
+				a.storeErr(w, err)
+				return
+			}
+			a.Offload.Kick()
 		}
 		if in.Arches != nil && a.OnChange != nil {
 			a.OnChange(rp.Slug) // the index lists the new architectures

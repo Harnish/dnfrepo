@@ -6,9 +6,11 @@ export class ApiError extends Error {
 
 export type Mode = 'public' | 'ips' | 'users'
 export type Kind = 'rpm' | 'deb'
-export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; scan_block_ingest: boolean; scan_block_promotion: boolean; suite?: string; components?: string[]; arches?: string[] }
+export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; scan_block_ingest: boolean; scan_block_promotion: boolean; offload: boolean; suite?: string; components?: string[]; arches?: string[] }
 /** bytes: all files; deduped: the part hardlinked to another file. total.disk counts each file once. */
 export interface Usage { repos: Record<string, { bytes: number; deduped: number }>; total: { bytes: number; disk: number } }
+export interface OffloadCount { count: number; bytes: number }
+export interface OffloadStatus { enabled: boolean; healthy: boolean; error: string; pending: OffloadCount; ready: OffloadCount; failed: OffloadCount }
 /** '' = never scanned. fail = the scanner reported findings; error = it could not run. */
 export type ScanStatus = '' | 'pending' | 'pass' | 'fail' | 'error'
 export interface ScanResult { digest: string; kind: 'package' | 'image'; image: string; status: ScanStatus; output: string; scanned_at: string | null }
@@ -73,7 +75,8 @@ export const api = {
   repos: () => req<Repo[]>('GET', '/api/repos'),
   usage: () => req<Usage>('GET', '/api/usage'),
   createRepo: (r: { slug: string; name: string; mode: Mode; previous?: string; kind?: Kind; suite?: string; components?: string[]; arches?: string[] }) => req<Repo>('POST', '/api/repos', r),
-  updateRepo: (slug: string, r: { name?: string; mode?: Mode; scan_block_ingest?: boolean; scan_block_promotion?: boolean }) => req<unknown>('PATCH', `/api/repos/${e(slug)}`, r),
+  updateRepo: (slug: string, r: { name?: string; mode?: Mode; scan_block_ingest?: boolean; scan_block_promotion?: boolean; offload?: boolean }) => req<unknown>('PATCH', `/api/repos/${e(slug)}`, r),
+  offload: () => req<OffloadStatus>('GET', '/api/offload'),
   scanConfig: () => req<{ packages: boolean; images: boolean }>('GET', '/api/scan'),
   scanResult: (digest: string) => req<ScanResult>('GET', `/api/scans/${e(digest)}`),
   rescanRepo: (slug: string, filename?: string) => req<{ queued: number }>('POST', `/api/repos/${e(slug)}/scan`, { filename }),
@@ -112,7 +115,7 @@ export const api = {
   revokeRepoUser: (id: number) => req<unknown>('DELETE', `/api/repo-users/${id}`),
   registryRepos: () => req<RegistryRepoRow[]>('GET', '/api/registry/repos'),
   registryRepo: (name: string) => req<RegistryRepoDetail>('GET', `/api/registry/repo?name=${e(name)}`),
-  setRegistryRepo: (name: string, v: { listed: boolean; auto_latest: boolean; mode: string; ips: string[]; user_ids: number[] }) => req<unknown>('PUT', `/api/registry/repo?name=${e(name)}`, v),
+  setRegistryRepo: (name: string, v: { listed: boolean; auto_latest: boolean; offload: boolean; mode: string; ips: string[]; user_ids: number[] }) => req<unknown>('PUT', `/api/registry/repo?name=${e(name)}`, v),
   deleteRegistryRepo: (name: string) => req<unknown>('DELETE', `/api/registry/repo?name=${e(name)}`),
   deleteRegistryTag: (name: string, tag: string) => req<unknown>('DELETE', `/api/registry/tag?name=${e(name)}&tag=${e(tag)}`),
   startGC: () => req<unknown>('POST', '/api/registry/gc'),

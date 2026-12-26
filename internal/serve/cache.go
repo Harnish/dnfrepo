@@ -37,7 +37,9 @@ func (d Deps) cached(w http.ResponseWriter, r *http.Request, repo store.Repo, p 
 	if st, err := os.Lstat(full); err == nil && st.Mode().IsRegular() {
 		if f, err := os.Open(full); err == nil {
 			defer f.Close()
-			http.ServeContent(w, r, e.Filename, st.ModTime(), f)
+			if !d.redirected(w, r, repo, e.Filename) {
+				http.ServeContent(w, r, e.Filename, st.ModTime(), f)
+			}
 			if err := d.Store.TouchPackage(r.Context(), repo.ID, e.Filename); err != nil {
 				log.Printf("serve: %s: record pull of %s: %v", repo.Slug, e.Filename, err)
 			}

@@ -16,6 +16,7 @@ var registerOnce sync.Once
 // The *Policy travels in the auth options, so several registries can coexist (tests).
 func registerController() {
 	registerOnce.Do(func() {
+		registerRedirect()
 		auth.Register(authName, func(opts map[string]any) (auth.AccessController, error) {
 			p, ok := opts["policy"].(*Policy)
 			if !ok || p == nil {

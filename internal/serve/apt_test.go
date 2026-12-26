@@ -15,6 +15,7 @@ import (
 )
 
 type aptFixture struct {
+	st  *store.Store
 	h   http.Handler
 	dir string
 }
@@ -48,7 +49,7 @@ func newAptFixture(t *testing.T) *aptFixture {
 	os.WriteFile(filepath.Join(dir, "SECRET.txt"), []byte("SECRET"), 0o644)
 	os.Symlink(filepath.Join(dir, "SECRET.txt"), filepath.Join(repoDir(dir)("apt"), "evil_1_amd64.deb"))
 	h := Handler(Deps{Store: st, RepoDir: repoDir(dir), PublicKey: "KEY", BaseURL: "https://repo.example.org"})
-	return &aptFixture{h: h, dir: dir}
+	return &aptFixture{st: st, h: h, dir: dir}
 }
 
 func (f *aptFixture) get(path, remote string) *httptest.ResponseRecorder {

@@ -108,6 +108,10 @@ Admin sign-in limits to know about:
 | `SCAN_COMMAND` | (off) | Scanner run on each package file, e.g. `jf scan {file}`. `{file}` becomes the file path; exit 0 = pass, any other exit = findings. Run directly, not through a shell. See "Security scanning" |
 | `IMAGE_SCAN_COMMAND` | (off) | Scanner run on each pushed or mirrored image, given as a `docker save`-style tar at `{file}`, e.g. `trivy image --input {file} --exit-code 1`. Needs `REGISTRY_DIR` |
 | `SCAN_TIMEOUT` | `10m` | Longest one scan may run before it counts as an error |
+| `S3_ENDPOINT` `S3_BUCKET` `S3_ACCESS_KEY_ID` `S3_SECRET_ACCESS_KEY` | (off) | S3-compatible bucket for download offload; set all four. The endpoint is `https://host` only. Keep the key in a Secret. See "Download offload" |
+| `S3_REGION` | `auto` | Bucket region (`auto` for Cloudflare R2) |
+| `S3_PREFIX` | empty | Key prefix. Must not be shared with another dnfrepo: unknown objects under `<prefix>/sha256/` are deleted |
+| `S3_LOCAL_CIDRS` | empty | Comma-separated IPs/CIDRs always served from this server. Needs real client addresses (`TRUSTED_PROXIES`) |
 | `DEDUP` | `false` | When `true`, a newly uploaded, mirrored or source-fetched rpm is hardlinked to an identical existing file (same sha256 and size) instead of stored again. Needs repos on one filesystem; otherwise it keeps a normal copy. Promotion always hardlinks. Existing duplicates: `POST /api/dedup` |
 
 TLS is not handled by the app: put it behind a reverse proxy (and set `TRUSTED_PROXIES`). Use HTTPS for `users`-mode repos, since Basic auth sends the token on every request.
@@ -124,6 +128,19 @@ Set `REGISTRY_DIR` and dnfrepo serves a Docker/OCI registry under `/v2/` (the Di
 - **Garbage collection** (admin UI) removes untagged manifests and unreferenced layers. Pushes are refused with 503 while it runs and it waits up to 60 s for running uploads first (else it aborts and deletes nothing); pulls continue. A client that is between uploading its layers and pushing its manifest when GC starts can lose those layers (standard registry behaviour); it just retries the push.
 - No body-size limit or write timeout applies to `/v2/`, so large layers upload fine; put a proxy in front only if you want limits.
 - TLS comes from your reverse proxy, as with the rest of dnfrepo; set `TRUSTED_PROXIES` so `ips` mode sees client addresses. Moving an existing registry: [docs/registry-cutover.md](docs/registry-cutover.md).
+
+### Download offload
+
+With the `S3_*` settings, dnfrepo can send clients to an S3-compatible bucket (Cloudflare R2, MinIO, AWS S3) for packages and image layers, so the bytes do not use your own connection. Local disk stays the source of truth: the bucket holds copies and can be emptied or turned off at any time.
+
+- **Off by default.** Turn on *Offload downloads* per repo (Access tab) or per image. Existing files are then copied in the background, one at a time and without a bandwidth limit, so enable large repos one by one.
+- **Access rules still apply.** dnfrepo checks access, then redirects to a signed URL. Anyone holding that URL can use it for up to 15 minutes. **Keep the bucket private** (no public access or `r2.dev` URL), or the rules can be bypassed.
+- Only `.rpm`, `.deb` and image layers of at least 1 MiB move. Metadata, manifests and small files are always served here, as is anything not copied yet.
+- The bucket is checked every minute; while it is unreachable everything is served here. Clients can be sent to a failed bucket for up to about a minute.
+- Copies nothing uses any more are deleted after a day, including when you turn offload off.
+- The API key needs object read, write, delete and list on that one bucket.
+- **Do not host the bucket on dnfrepo's own hostname or a subdomain of it** (dnfrepo on `example.org`, bucket on `s3.example.org`): docker and podman would then send their dnfrepo credentials to the bucket server too. R2 and AWS hostnames are fine.
+- To test a bucket before using it, set the `S3_*` variables and run `DNFREPO_TEST_S3=1 go test ./internal/offload -run TestLiveBucket -v`. It uploads, downloads and deletes one 40 MiB object, and fails if the bucket is public.
 
 ### Image mirrors
 
@@ -241,11 +258,12 @@ Scripts authenticate with an admin API token (`Authorization: Bearer dnfr_...`, 
 | `PUT /api/repos/{slug}/keep` `{"keep":3,"overrides":{"plexmediaserver":10}}` | set retention limits and purge now (returns the purged filenames) |
 | `POST /api/dedup` | hardlink identical rpms across all repos (returns `linked`, `bytes_saved`, `skipped`) |
 | `GET /api/repos/{slug}/audit` | activity log (newest 100) |
-| `GET /api/registry/repos`; `GET/PUT/DELETE /api/registry/repo?name=`; `DELETE /api/registry/tag?name=&tag=` | registry images: list, settings (`listed`, `auto_latest`, `mode`, `ips`, `user_ids`; PUT replaces them all), delete image or tag |
+| `GET /api/registry/repos`; `GET/PUT/DELETE /api/registry/repo?name=`; `DELETE /api/registry/tag?name=&tag=` | registry images: list, settings (`listed`, `auto_latest`, `offload`, `mode`, `ips`, `user_ids`; PUT replaces them all), delete image or tag |
 | `GET/POST /api/registry/gc` | registry garbage collection status / run |
 | `GET/POST /api/registry/push-tokens`, `DELETE .../push-tokens/{id}` | registry push tokens |
 | `GET /api/public/registry/repos`, `GET /api/public/registry/repo?name=` | public, read-only list of Listed images (no auth) |
 | `GET/POST /api/registry/mirrors`, `PUT/DELETE .../mirrors/{id}`, `POST .../mirrors/{id}/run`, `POST .../mirrors/inspect`, `POST .../mirrors/tags` | registry image mirrors (see docs/api.md) |
+| `GET /api/offload` | download bucket: enabled, healthy, last error, and pending/ready/failed counts and bytes. Per repo: `PATCH /api/repos/{slug}` `{"offload":true}` |
 | `GET /api/version` | running version and build, e.g. `{"version":"v1.4.0 (build 27ac652)"}` |
 | `GET /api/scan` | which kinds are scanned: `{"packages":true,"images":false}` |
 | `GET /api/scans/{digest}` | one scan: status, scanner output, time. `{digest}` is `sha256:<hex>` (package sha256 or image manifest digest) |

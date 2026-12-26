@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"dnfrepo/internal/access"
+	"dnfrepo/internal/offload"
 	"dnfrepo/internal/store"
 )
 
@@ -28,6 +29,8 @@ type Deps struct {
 	// StallTimeout bounds each write of a cache fill to its client, so a client that stops
 	// reading cannot hold the fill; <= 0 means 60s. (There is no global write timeout.)
 	StallTimeout time.Duration
+	// Offload may redirect package downloads to the S3 bucket; nil serves everything locally.
+	Offload *offload.Service
 }
 
 var (
@@ -97,6 +100,9 @@ func (d Deps) file(w http.ResponseWriter, r *http.Request, repo store.Repo, p st
 		http.NotFound(w, r)
 		return
 	}
+	if len(parts) == 1 && d.redirected(w, r, repo, parts[0]) {
+		return
+	}
 	f, err := os.Open(full)
 	if err != nil {
 		http.NotFound(w, r)
@@ -105,4 +111,15 @@ func (d Deps) file(w http.ResponseWriter, r *http.Request, repo store.Repo, p st
 	defer f.Close()
 	st, _ := f.Stat()
 	http.ServeContent(w, r, filepath.Base(full), st.ModTime(), f)
+}
+
+// redirected sends the client to the bucket's copy of a package, if offload applies to it.
+func (d Deps) redirected(w http.ResponseWriter, r *http.Request, repo store.Repo, filename string) bool {
+	u := d.Offload.PackageURL(r, repo, filename)
+	if u == "" {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store") // the URL expires
+	http.Redirect(w, r, u, http.StatusFound)
+	return true
 }

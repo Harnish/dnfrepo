@@ -80,7 +80,7 @@ func TestRegistrySettingsRoundTrip(t *testing.T) {
 	r := newRegEnv(t)
 	r.push(t, "a/b/c", "v1")
 	uid, _, _ := r.St.CreateRepoUser(context.Background(), "alice")
-	body := `{"listed":true,"auto_latest":true,"mode":"users","ips":["10.0.0.0/8"],"user_ids":[` + strconv.FormatInt(uid, 10) + `]}`
+	body := `{"listed":true,"auto_latest":true,"offload":true,"mode":"users","ips":["10.0.0.0/8"],"user_ids":[` + strconv.FormatInt(uid, 10) + `]}`
 	if w := r.Do("PUT", "/api/registry/repo?name=a/b/c", body); w.Code != 200 {
 		t.Fatalf("put %d %s", w.Code, w.Body)
 	}
@@ -89,13 +89,14 @@ func TestRegistrySettingsRoundTrip(t *testing.T) {
 		Name    string
 		Listed  bool
 		Auto    bool `json:"auto_latest"`
+		Offload bool
 		Mode    string
 		IPs     []string `json:"ips"`
 		UserIDs []int64  `json:"user_ids"`
 		Tags    []struct{ Name, Pull string }
 	}
 	json.Unmarshal(w.Body.Bytes(), &got)
-	if w.Code != 200 || got.Name != "a/b/c" || !got.Listed || !got.Auto || got.Mode != "users" || len(got.IPs) != 1 || len(got.UserIDs) != 1 ||
+	if w.Code != 200 || got.Name != "a/b/c" || !got.Listed || !got.Auto || !got.Offload || got.Mode != "users" || len(got.IPs) != 1 || len(got.UserIDs) != 1 ||
 		len(got.Tags) != 1 || got.Tags[0].Pull != "reg.example.org/a/b/c:v1" {
 		t.Fatalf("%d %s", w.Code, w.Body)
 	}
@@ -192,10 +193,10 @@ func TestPublicRegistryHidesUnlistedAndNonPublic(t *testing.T) {
 	for _, n := range []string{"pub", "hid", "usr", "lan"} {
 		r.push(t, n, "v1")
 	}
-	r.St.SetRegistryRepo(ctx, "pub", true, false, store.ModePublic)
-	r.St.SetRegistryRepo(ctx, "hid", false, false, store.ModePublic)
-	r.St.SetRegistryRepo(ctx, "usr", true, false, store.ModeUsers)
-	r.St.SetRegistryRepo(ctx, "lan", true, false, store.ModeIPs)
+	r.St.SetRegistryRepo(ctx, store.RegistryRepo{Name: "pub", Listed: true, Mode: store.ModePublic})
+	r.St.SetRegistryRepo(ctx, store.RegistryRepo{Name: "hid", Mode: store.ModePublic})
+	r.St.SetRegistryRepo(ctx, store.RegistryRepo{Name: "usr", Listed: true, Mode: store.ModeUsers})
+	r.St.SetRegistryRepo(ctx, store.RegistryRepo{Name: "lan", Listed: true, Mode: store.ModeIPs})
 	w := r.public("/api/public/registry/repos")
 	var list []struct{ Name string }
 	json.Unmarshal(w.Body.Bytes(), &list)
@@ -217,7 +218,7 @@ func TestPublicRegistryHidesUnlistedAndNonPublic(t *testing.T) {
 func TestPublicRegistryIgnoresCredentials(t *testing.T) {
 	r := newRegEnv(t)
 	r.push(t, "hid", "v1")
-	r.St.SetRegistryRepo(context.Background(), "hid", false, false, store.ModePublic)
+	r.St.SetRegistryRepo(context.Background(), store.RegistryRepo{Name: "hid", Mode: store.ModePublic})
 	w := r.public("/api/public/registry/repos", "ci", r.Tok)
 	if strings.Contains(w.Body.String(), "hid") || strings.Contains(w.Body.String(), r.Tok) {
 		t.Fatalf("%s", w.Body)
@@ -229,7 +230,7 @@ func TestRegistryDeleteTagRejectsBadTagAndPublicIgnoresUserCreds(t *testing.T) {
 	r.push(t, "usr", "v1")
 	ctx := context.Background()
 	uid, tok, _ := r.St.CreateRepoUser(ctx, "alice")
-	r.St.SetRegistryRepo(ctx, "usr", true, false, store.ModeUsers)
+	r.St.SetRegistryRepo(ctx, store.RegistryRepo{Name: "usr", Listed: true, Mode: store.ModeUsers})
 	r.St.SetRegistryGrants(ctx, "usr", []int64{uid})
 	if w := r.Do("DELETE", "/api/registry/tag?name=usr&tag=../../x", ""); w.Code != 400 {
 		t.Fatalf("path tag: %d", w.Code)

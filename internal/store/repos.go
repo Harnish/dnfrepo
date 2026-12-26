@@ -47,14 +47,15 @@ type Repo struct {
 
 	ScanBlockIngest    bool // scan on upload/sync and refuse packages that fail
 	ScanBlockPromotion bool // accept promoted packages only once their scan passed
+	Offload            bool // redirect package downloads to the S3 bucket
 }
 
-const repoCols = `id, slug, name, mode, previous_id, keep, kind, scan_block_ingest, scan_block_promotion`
+const repoCols = `id, slug, name, mode, previous_id, keep, kind, scan_block_ingest, scan_block_promotion, offload`
 
 func scanRepo(row pgx.Row) (Repo, error) {
 	var r Repo
 	var mode string
-	err := row.Scan(&r.ID, &r.Slug, &r.Name, &mode, &r.PreviousID, &r.Keep, &r.Kind, &r.ScanBlockIngest, &r.ScanBlockPromotion)
+	err := row.Scan(&r.ID, &r.Slug, &r.Name, &mode, &r.PreviousID, &r.Keep, &r.Kind, &r.ScanBlockIngest, &r.ScanBlockPromotion, &r.Offload)
 	r.Mode = AccessMode(mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, ErrNotFound

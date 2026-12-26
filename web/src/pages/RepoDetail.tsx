@@ -6,6 +6,7 @@ import BatchTable from './BatchTable'
 import { FilterBox, Pager, SortTh, usePaged, useTable } from './Pager'
 import { api, ApiError, AuditEvent, Batch, fmtSize, Mode, Pkg, Repo, RepoUser, Source, sourcesListLine } from '../api'
 import { anyPending } from '../scan'
+import OffloadToggle from './Offload'
 import { ScanBadge, ScanPanel } from './Scan'
 
 export default function RepoDetail() {
@@ -181,6 +182,7 @@ export default function RepoDetail() {
       </div>
       </>}
 
+      {tab === 'access' && <OffloadToggle on={repo.offload} what="this repo's packages" onChange={(offload) => run(async () => { await api.updateRepo(slug, { offload }); await load() }, 'Offload setting saved')} />}
       {tab === 'access' && <form className="card" onSubmit={saveAccess}>
         <label>Who can pull
           <select value={mode} onChange={(e) => setMode(e.target.value as Mode)}>

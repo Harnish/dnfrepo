@@ -54,8 +54,16 @@ type Service struct {
 	// Scan queues security scans of new packages and, for repos that block ingest, scans them
 	// before they are placed. Nil means no scanning.
 	Scan *scan.Service
+	// Stored, when set, is called after new packages are recorded. It must not block.
+	Stored func()
 
 	locks sync.Map // slug -> *sync.Mutex
+}
+
+func (s *Service) stored() {
+	if s.Stored != nil {
+		s.Stored()
+	}
 }
 
 // lock serializes file placement, DB writes, and rebuild for one repo, so a rebuild
@@ -171,6 +179,7 @@ func (s *Service) Upload(ctx context.Context, slug, filename string, r io.Reader
 	}
 	s.Store.AddAudit(ctx, repo.ID, actor, "uploaded", filename)
 	s.Scan.QueuePackage(ctx, sum)
+	s.stored()
 	if _, err := s.purgeLocked(ctx, repo, actor); err != nil {
 		return pkg, fmt.Errorf("package stored but purging old versions failed: %w", err)
 	}

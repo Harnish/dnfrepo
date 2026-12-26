@@ -18,6 +18,7 @@ import (
 	"dnfrepo/internal/config"
 	"dnfrepo/internal/imagemirror"
 	"dnfrepo/internal/mirror"
+	"dnfrepo/internal/offload"
 	"dnfrepo/internal/pipeline"
 	"dnfrepo/internal/publish"
 	"dnfrepo/internal/registry"
@@ -77,7 +78,17 @@ func main() {
 	os.MkdirAll(scanDir, 0o700)
 	scanner := &scan.Service{Store: st, RepoDir: pub.RepoDir, TempDir: scanDir,
 		Packages: scan.NewRunner(cfg.ScanCommand, cfg.ScanTimeout), Images: scan.NewRunner(cfg.ImageScanCommand, cfg.ScanTimeout)}
-	pl := &pipeline.Service{Store: st, Publisher: pub, MaxBytes: cfg.MaxUploadBytes, RebuildTimeout: cfg.RebuildTimeout, Dedup: cfg.Dedup, Scan: scanner}
+	var off *offload.Service // nil: every download is served locally
+	if cfg.S3 != nil {
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.ResponseHeaderTimeout = 2 * time.Minute
+		bucket, err := offload.NewBucket(*cfg.S3, tr)
+		if err != nil {
+			log.Fatalf("offload: %v", err)
+		}
+		off = &offload.Service{Store: st, Bucket: bucket, RepoDir: pub.RepoDir, Trusted: cfg.TrustedProxies, Local: cfg.S3.LocalCIDRs}
+	}
+	pl := &pipeline.Service{Store: st, Publisher: pub, MaxBytes: cfg.MaxUploadBytes, RebuildTimeout: cfg.RebuildTimeout, Dedup: cfg.Dedup, Scan: scanner, Stored: off.Kick}
 	if repos, err := st.ListRepos(ctx); err == nil {
 		for _, r := range repos {
 			if moved, err := pl.QuarantineOrphans(ctx, r.Slug); err != nil {
@@ -112,7 +123,11 @@ func main() {
 	var v2 http.Handler
 	if cfg.RegistryDir != "" {
 		pol := &registry.Policy{Store: st, Trusted: cfg.TrustedProxies, Throttle: access.NewThrottle()}
-		reg, err := registry.New(ctx, registry.Config{Root: cfg.RegistryDir, Policy: pol})
+		rc := registry.Config{Root: cfg.RegistryDir, Policy: pol}
+		if off != nil {
+			rc.Redirect = off.BlobURL
+		}
+		reg, err := registry.New(ctx, rc)
 		if err != nil {
 			log.Fatalf("registry: %v", err)
 		}
@@ -120,28 +135,36 @@ func main() {
 			StagingDir: filepath.Join(cfg.DataDir, "image-staging")}
 		imgm.Start(ctx, 0)
 		scanner.Export = reg.ExportArchive
-		reg.OnPush = func(name, dg string) { scanner.QueueImage(context.Background(), name, dg) }
-		regAPI = &api.RegistryAPI{Store: st, Reg: reg, Policy: pol, Actor: actor, PublicHost: cfg.RegistryHost, Mirrors: imgm, Scan: scanner}
+		reg.OnPush = func(name, dg string) {
+			scanner.QueueImage(context.Background(), name, dg)
+			off.Kick()
+		}
+		if off != nil {
+			off.Images = reg
+		}
+		regAPI = &api.RegistryAPI{Store: st, Reg: reg, Policy: pol, Actor: actor, PublicHost: cfg.RegistryHost, Mirrors: imgm, Scan: scanner, Offload: off}
 		v2 = reg.FrontHandler()
 		log.Printf("container registry enabled (data %s)", cfg.RegistryDir)
 	}
+	off.Start(ctx)     // after Images is set
 	scanner.Start(ctx) // after Export is set: the worker reads it
 	log.Printf("security scanning: packages %v, images %v", scanner.PackagesEnabled(), scanner.ImagesEnabled())
 	handler := api.Router(api.Deps{
 		Registry:  regAPI,
 		V2:        v2,
 		Admin:     admin,
-		Repos:     &api.Repos{Store: st, DataDir: cfg.DataDir, OnChange: rebuild},
+		Repos:     &api.Repos{Store: st, DataDir: cfg.DataDir, OnChange: rebuild, Offload: off},
 		RepoUsers: &api.RepoUsers{Store: st},
 		Packages:  &api.Packages{Pipeline: pl, Actor: actor},
 		Sources:   &api.Sources{Store: st, Scheduler: sch},
 		Mirrors:   &api.Mirrors{Store: st, Syncer: syncer, Box: box, Actor: actor, OnChange: rebuild},
 		Serve: serve.Handler(serve.Deps{Store: st, RepoDir: pub.RepoDir, PublicKey: sg.PublicKeyArmored(),
-			BaseURL: cfg.BaseURL, Trusted: cfg.TrustedProxies, Fetch: syncer.Fetch}),
+			BaseURL: cfg.BaseURL, Trusted: cfg.TrustedProxies, Fetch: syncer.Fetch, Offload: off}),
 		Static:  web.Dist(),
 		Version: fmt.Sprintf("%s (build %s)", Version, Build),
 		Ready:   api.StorageCheck(cfg.DataDir, 2*time.Second),
 		Scans:   &api.Scans{Store: st, Scan: scanner},
+		Offload: &api.Offload{Store: st, Svc: off},
 	})
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: handler, ReadHeaderTimeout: 10 * time.Second}

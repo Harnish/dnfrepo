@@ -120,6 +120,7 @@ func (s *Service) IngestBatch(ctx context.Context, slug string, batchID int64, f
 	for _, p := range pkgs {
 		s.Scan.QueuePackage(ctx, p.SHA256)
 	}
+	s.stored()
 	if _, err := s.purgeLocked(ctx, repo, actor); err != nil {
 		return pkgs, fmt.Errorf("batch stored but purging old versions failed: %w", err)
 	}

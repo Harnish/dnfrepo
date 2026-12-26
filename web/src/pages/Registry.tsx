@@ -29,7 +29,7 @@ export default function Registry() {
     setErr('')
     try {
       const d = await api.registryRepo(r.name).catch(() => null)
-      await api.setRegistryRepo(r.name, { listed: r.listed, auto_latest: r.auto_latest, mode: r.mode, ...v, ips: d?.ips ?? [], user_ids: d?.user_ids ?? [] })
+      await api.setRegistryRepo(r.name, { listed: r.listed, auto_latest: r.auto_latest, offload: r.offload, mode: r.mode, ...v, ips: d?.ips ?? [], user_ids: d?.user_ids ?? [] })
       load()
     } catch (x) { setErr((x as Error).message) }
   }

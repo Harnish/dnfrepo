@@ -17,18 +17,19 @@ import (
 var ErrBadMode = errors.New("mode must be public, ips or users")
 
 // RegistryRepo is the settings of one container image repository. A name with no row has
-// the defaults (public, not listed, no auto latest) and Exists=false.
+// the defaults (public, not listed, no auto latest, no offload) and Exists=false.
 type RegistryRepo struct {
 	Name       string
 	Listed     bool
 	AutoLatest bool // a pushed commit-SHA tag also moves "latest"
+	Offload    bool // redirect layer downloads to the S3 bucket
 	Mode       AccessMode
 	Exists     bool
 }
 
 func (s *Store) RegistryRepoByName(ctx context.Context, name string) (RegistryRepo, error) {
 	r := RegistryRepo{Name: name, Mode: ModePublic}
-	err := s.pool.QueryRow(ctx, `SELECT listed, auto_latest, mode FROM registry_repos WHERE name=$1`, name).Scan(&r.Listed, &r.AutoLatest, &r.Mode)
+	err := s.pool.QueryRow(ctx, `SELECT listed, auto_latest, offload, mode FROM registry_repos WHERE name=$1`, name).Scan(&r.Listed, &r.AutoLatest, &r.Offload, &r.Mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, nil
 	}
@@ -43,7 +44,7 @@ func (s *Store) EnsureRegistryRepo(ctx context.Context, name string) error {
 }
 
 func (s *Store) ListRegistryRepos(ctx context.Context) ([]RegistryRepo, error) {
-	rows, err := s.pool.Query(ctx, `SELECT name, listed, auto_latest, mode FROM registry_repos ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `SELECT name, listed, auto_latest, offload, mode FROM registry_repos ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +52,7 @@ func (s *Store) ListRegistryRepos(ctx context.Context) ([]RegistryRepo, error) {
 	var out []RegistryRepo
 	for rows.Next() {
 		r := RegistryRepo{Exists: true}
-		if err := rows.Scan(&r.Name, &r.Listed, &r.AutoLatest, &r.Mode); err != nil {
+		if err := rows.Scan(&r.Name, &r.Listed, &r.AutoLatest, &r.Offload, &r.Mode); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -59,12 +60,13 @@ func (s *Store) ListRegistryRepos(ctx context.Context) ([]RegistryRepo, error) {
 	return out, rows.Err()
 }
 
-func (s *Store) SetRegistryRepo(ctx context.Context, name string, listed, autoLatest bool, mode AccessMode) error {
-	if !mode.Valid() {
+// SetRegistryRepo replaces the settings of image r.Name.
+func (s *Store) SetRegistryRepo(ctx context.Context, r RegistryRepo) error {
+	if !r.Mode.Valid() {
 		return ErrBadMode
 	}
-	_, err := s.pool.Exec(ctx, `INSERT INTO registry_repos(name, listed, auto_latest, mode) VALUES($1,$2,$3,$4)
-		ON CONFLICT (name) DO UPDATE SET listed=$2, auto_latest=$3, mode=$4`, name, listed, autoLatest, string(mode))
+	_, err := s.pool.Exec(ctx, `INSERT INTO registry_repos(name, listed, auto_latest, offload, mode) VALUES($1,$2,$3,$4,$5)
+		ON CONFLICT (name) DO UPDATE SET listed=$2, auto_latest=$3, offload=$4, mode=$5`, r.Name, r.Listed, r.AutoLatest, r.Offload, string(r.Mode))
 	return err
 }
 

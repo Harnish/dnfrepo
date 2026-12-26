@@ -27,6 +27,60 @@ type Config struct {
 	ScanCommand                               string        // SCAN_COMMAND: scanner run on each package file ({file}); empty disables
 	ImageScanCommand                          string        // IMAGE_SCAN_COMMAND: scanner run on a docker-archive tar of each image ({file})
 	ScanTimeout                               time.Duration // SCAN_TIMEOUT: per scan, default 10m
+	S3                                        *S3           // download offload bucket; nil disables it
+}
+
+// S3 is the bucket that package and image layer downloads are redirected to.
+type S3 struct {
+	Endpoint, Bucket, Region     string
+	AccessKeyID, SecretAccessKey string
+	Prefix                       string         // key prefix used only by this server
+	LocalCIDRs                   []netip.Prefix // clients always served from local disk
+}
+
+func loadS3(getenv func(string) string) (*S3, error) {
+	c := &S3{Endpoint: getenv("S3_ENDPOINT"), Bucket: getenv("S3_BUCKET"), Region: getenv("S3_REGION"),
+		AccessKeyID: getenv("S3_ACCESS_KEY_ID"), SecretAccessKey: getenv("S3_SECRET_ACCESS_KEY"), Prefix: getenv("S3_PREFIX")}
+	set := 0
+	for _, v := range []string{c.Endpoint, c.Bucket, c.AccessKeyID, c.SecretAccessKey} {
+		if v != "" {
+			set++
+		}
+	}
+	if set == 0 {
+		return nil, nil
+	}
+	if set != 4 {
+		return nil, fmt.Errorf("S3_ENDPOINT, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must be set together")
+	}
+	u, err := url.Parse(c.Endpoint)
+	if err != nil || u.Scheme != "https" || u.Host == "" || strings.Trim(u.Path, "/") != "" || u.User != nil || u.RawQuery != "" {
+		return nil, fmt.Errorf("S3_ENDPOINT must look like https://host, without a bucket or path")
+	}
+	if c.Region == "" {
+		c.Region = "auto"
+	}
+	c.LocalCIDRs, err = parsePrefixes("S3_LOCAL_CIDRS", getenv("S3_LOCAL_CIDRS"))
+	return c, err
+}
+
+// parsePrefixes reads a comma-separated list of IPs and CIDRs.
+func parsePrefixes(name, list string) (out []netip.Prefix, err error) {
+	for _, p := range strings.Split(list, ",") {
+		if p = strings.TrimSpace(p); p == "" {
+			continue
+		}
+		pf, err := netip.ParsePrefix(p)
+		if err != nil {
+			a, err2 := netip.ParseAddr(p)
+			if err2 != nil {
+				return nil, fmt.Errorf("%s %q: %w", name, p, err)
+			}
+			pf = netip.PrefixFrom(a, a.BitLen())
+		}
+		out = append(out, pf)
+	}
+	return out, nil
 }
 
 func Load(getenv func(string) string) (Config, error) {
@@ -117,19 +171,12 @@ func Load(getenv func(string) string) (Config, error) {
 			c.RegistryHost = u.Host
 		}
 	}
-	for _, p := range strings.Split(getenv("TRUSTED_PROXIES"), ",") {
-		if p = strings.TrimSpace(p); p == "" {
-			continue
-		}
-		pf, err := netip.ParsePrefix(p)
-		if err != nil {
-			a, err2 := netip.ParseAddr(p)
-			if err2 != nil {
-				return c, fmt.Errorf("TRUSTED_PROXIES %q: %w", p, err)
-			}
-			pf = netip.PrefixFrom(a, a.BitLen())
-		}
-		c.TrustedProxies = append(c.TrustedProxies, pf)
+	var err error
+	if c.TrustedProxies, err = parsePrefixes("TRUSTED_PROXIES", getenv("TRUSTED_PROXIES")); err != nil {
+		return c, err
+	}
+	if c.S3, err = loadS3(getenv); err != nil {
+		return c, err
 	}
 	return c, nil
 }
