@@ -252,7 +252,7 @@ export default function RepoDetail() {
             <tbody>
               {srcPg.items.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.kind}</td><td>{s.spec || '—'}</td><td>{s.last_run ?? 'never'}</td>
+                  <td>{s.kind}</td><td>{s.kind === 'github' ? <a href={`https://github.com/${s.spec}`} target="_blank" rel="noreferrer">{s.spec}</a> : s.spec || '—'}</td><td>{s.last_run ?? 'never'}</td>
                   <td>{s.last_status}{s.last_error && <span className="error"> {s.last_error}</span>}</td>
                   <td>
                     <button onClick={() => run(async () => { await api.runSource(s.id) }, 'Check started — refresh in a moment')}>Check now</button>{' '}
