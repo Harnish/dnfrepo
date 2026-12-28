@@ -219,6 +219,9 @@ func (a *Packages) RoutesKeep(mux *http.ServeMux) {
 			pkgErr(w, err)
 			return
 		}
+		if locked(w, repo) {
+			return
+		}
 		var in struct {
 			Keep      int
 			Overrides map[string]int
@@ -240,10 +243,21 @@ func (a *Packages) RoutesKeep(mux *http.ServeMux) {
 			pkgErr(w, err)
 			return
 		}
-		removed, err := a.Pipeline.ApplyKeep(r.Context(), repo.Slug, a.Actor(r))
-		if err != nil {
-			pkgErr(w, err)
-			return
+		targets := []store.Repo{repo}
+		if repo.IsMeta() { // the packages are in its releases
+			if targets, err = a.Pipeline.Store.Releases(r.Context(), repo.ID); err != nil {
+				pkgErr(w, err)
+				return
+			}
+		}
+		var removed []string
+		for _, t := range targets {
+			gone, err := a.Pipeline.ApplyKeep(r.Context(), t.Slug, a.Actor(r))
+			if err != nil {
+				pkgErr(w, err)
+				return
+			}
+			removed = append(removed, gone...)
 		}
 		if removed == nil {
 			removed = []string{}

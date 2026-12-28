@@ -59,11 +59,11 @@ const flows: { id: string; title: string; steps: React.ReactNode[] }[] = [
     <>For an <em>ips</em> repo: list the client’s IP or range under <em>Access</em>. Behind a reverse proxy, the proxy must be listed in TRUSTED_PROXIES or every client looks like the proxy.</>,
   ] },
   { id: 'mirror', title: 'Mirror a repo', steps: [
-    <>Create a repo (empty, first stage), open it and use <em>Mirror</em>. Enter the upstream URL, or paste a <code>.repo</code> file and choose a section. Variables like <code>$releasever</code> are filled in once, at save time.</>,
+    <>Create a repo (empty, first stage), open it and use <em>Mirror</em>. Enter the upstream URL, or paste a <code>.repo</code> file and choose a section. </>,
     <>Optionally set architectures, include/exclude patterns, keep-latest, a GPG key to verify the upstream, and a username and token (needs <code>SECRET_KEY</code> on the server).</>,
     <>Pick a schedule (manual, daily, weekly, monthly, with time zone) and save. Click <em>Sync now</em> to start; a schedule missed while the server was down runs once at startup.</>,
     <>A sync publishes only when it is fully downloaded and verified, so a big first sync shows nothing until it finishes. Watch the status on the Mirror panel. Saving replaces every field except the credentials.</>,
-    <>Fedora: make one mirror per release and repo (for example <code>fedora-42</code>, <code>updates-42</code>) and sync on the schedule you test against. Disk use is yours to watch.</>,
+    <>If the URL uses <code>$releasever</code> or <code>$basearch</code>, enter the releases you want (for example <code>44 45</code>). You get a <em>meta repo</em>: one <code>.repo</code> file for all your machines and a repo here per release. When a new release comes out, add it on the <em>Releases</em> tab; destroy old ones there to free the disk space.</>,
     <>To save disk and bandwidth, choose <em>Mode: Cache</em>. The schedule then refreshes only upstream’s index; a package is downloaded the first time a host asks for it, and <em>Keep latest</em> keeps the most recently pulled versions. Include/exclude filters do not apply in cache mode.</>,
   ] },
   { id: 'hub-spoke', title: 'Hub and spoke (dev → QA → prod sites)', steps: [

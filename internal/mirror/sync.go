@@ -198,6 +198,31 @@ func (s *Syncer) run(ctx context.Context, repoID int64, actor string, token *str
 	return Result{Status: "synced", BatchID: *batchID, Added: len(pkgs)}, err
 }
 
+// Probe checks that a mirror's upstream has a dnf repo there, with a valid signature if it needs one.
+func (s *Syncer) Probe(ctx context.Context, m store.Mirror) error {
+	token, err := s.openToken(m)
+	if err != nil {
+		return err
+	}
+	up := &Upstream{Base: m.UpstreamURL, Client: s.Client, Username: m.Username, Token: token, GPGKey: m.GPGKey, RequireSig: m.RequireSig}
+	if _, _, err := up.repomd(ctx); err != nil {
+		return &scrubErr{msg: scrub(err.Error(), token), err: err}
+	}
+	return nil
+}
+
+// Destroy deletes a repo with its files, metadata and staged downloads. A download still
+// running for it fails instead of writing files back.
+func (s *Syncer) Destroy(ctx context.Context, repo store.Repo) error {
+	if err := s.Pipeline.Destroy(ctx, repo); err != nil {
+		return err
+	}
+	if s.StagingDir == "" {
+		return nil
+	}
+	return os.RemoveAll(filepath.Join(s.StagingDir, strconv.FormatInt(repo.ID, 10)))
+}
+
 // openToken returns the mirror's upstream credential ("" when none is stored).
 func (s *Syncer) openToken(m store.Mirror) (string, error) {
 	if len(m.TokenEnc) == 0 {

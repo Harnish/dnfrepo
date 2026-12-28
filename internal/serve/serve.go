@@ -57,7 +57,16 @@ func (d Deps) dispatch(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	switch p := r.PathValue("path"); {
+	p := r.PathValue("path")
+	if repo.IsMeta() { // the guard has already applied the meta repo's rules, which are its releases' too
+		d.meta(w, r, repo, p)
+		return
+	}
+	d.repo(w, r, repo, p)
+}
+
+func (d Deps) repo(w http.ResponseWriter, r *http.Request, repo store.Repo, p string) {
+	switch {
 	case p == "":
 		d.browse(w, r, repo)
 	case p == "feed.xml":

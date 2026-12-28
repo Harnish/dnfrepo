@@ -5,7 +5,7 @@ import { api, fmtSize, Kind, Mode, Repo, Usage } from '../api'
 // chains: each head (no previous) followed by its successors
 function chains(repos: Repo[]): Repo[][] {
   const next = new Map(repos.filter((r) => r.previous).map((r) => [r.previous!, r]))
-  return repos.filter((r) => !r.previous).map((head) => {
+  return repos.filter((r) => !r.previous && !r.meta_vars?.length).map((head) => {
     const out = [head]
     for (let n = next.get(head.slug); n; n = next.get(n.slug)) out.push(n)
     return out
@@ -23,7 +23,7 @@ export default function Repos() {
   useEffect(() => { load(); api.usage().then(setUsage).catch(() => {}) }, [load])
 
   const hasNext = new Set(repos.map((r) => r.previous).filter(Boolean))
-  const tails = repos.filter((r) => !hasNext.has(r.slug) && r.kind === f.kind) // a chain never mixes rpm and deb
+  const tails = repos.filter((r) => !hasNext.has(r.slug) && r.kind === f.kind && !r.meta_vars?.length) // a chain never mixes rpm and deb
 
   async function create(ev: FormEvent) {
     ev.preventDefault()
@@ -41,6 +41,15 @@ export default function Repos() {
     } catch (x) { setErr((x as Error).message) }
   }
 
+  const all = chains(repos)
+  const stages = (c: Repo[]) => c.map((r, i) => (
+    <span key={r.slug}>
+      {i > 0 && <span className="arrow"> → </span>}
+      <Link to={`/repos/${r.slug}`}>{r.name}</Link> <span className={`badge ${r.mode}`}>{r.mode}</span>{r.kind === 'deb' && <> <span className="badge">deb</span></>}
+      {usage?.repos[r.slug] && <span className="small muted"> {fmtSize(usage.repos[r.slug].bytes)}{usage.repos[r.slug].deduped > 0 && `, ${fmtSize(usage.repos[r.slug].deduped)} deduped`}</span>}
+    </span>
+  ))
+
   return (
     <>
       <h1>Repos</h1>
@@ -48,17 +57,13 @@ export default function Repos() {
       {usage && usage.total.bytes > 0 && (
         <p className="muted">{fmtSize(usage.total.disk)} on disk for {fmtSize(usage.total.bytes)} of files; dedup saves {fmtSize(usage.total.bytes - usage.total.disk)}.</p>
       )}
-      {chains(repos).map((c) => (
-        <div className="card chain" key={c[0].slug}>
-          {c.map((r, i) => (
-            <span key={r.slug}>
-              {i > 0 && <span className="arrow"> → </span>}
-              <Link to={`/repos/${r.slug}`}>{r.name}</Link> <span className={`badge ${r.mode}`}>{r.mode}</span>{r.kind === 'deb' && <> <span className="badge">deb</span></>}
-              {usage?.repos[r.slug] && <span className="small muted"> {fmtSize(usage.repos[r.slug].bytes)}{usage.repos[r.slug].deduped > 0 && `, ${fmtSize(usage.repos[r.slug].deduped)} deduped`}</span>}
-            </span>
-          ))}
+      {repos.filter((r) => r.meta_vars?.length).map((m) => (
+        <div className="card" key={m.slug}>
+          <Link to={`/repos/${m.slug}`}>{m.name}</Link> <span className={`badge ${m.mode}`}>{m.mode}</span> <span className="badge">meta</span>
+          {all.filter((c) => c[0].meta === m.slug).map((c) => <div className="chain" key={c[0].slug}>{stages(c)}</div>)}
         </div>
       ))}
+      {all.filter((c) => !c[0].meta).map((c) => <div className="card chain" key={c[0].slug}>{stages(c)}</div>)}
       {repos.length === 0 && <p className="muted">No repos yet. New here? <Link to="/help#first-repo">Start with the walkthrough</Link>.</p>}
 
       <form className="card" onSubmit={create}>

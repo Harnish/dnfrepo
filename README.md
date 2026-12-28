@@ -233,7 +233,7 @@ IMAGE_SCAN_COMMAND='trivy image --input {file} --exit-code 1 --severity HIGH,CRI
 
 ## Mirror repos
 
-A mirror is an empty first-stage repo that copies an upstream dnf repo. Give it a base URL, or a `.repo` file (its text or its URL) and pick a section. Variables such as `$releasever` and `$basearch` are resolved once, when you save; a metalink or mirrorlist is resolved to its first URL then. Only the first `gpgkey` URL of a `.repo` section is used. Fedora example: one mirror per release and repo (for example `fedora-42` and `updates-42`), synced on the schedule you test against.
+A mirror is an empty first-stage repo that copies an upstream dnf repo. Give it a base URL, or a `.repo` file (its text or its URL) and pick a section. A URL with `$releasever`, `$basearch` or `$arch` makes a [meta repo](#meta-repos-one-mirror-many-releases); any other variable is filled in once, when you save. A metalink or mirrorlist is resolved to its first URL then. Only the first `gpgkey` URL of a `.repo` section is used. Fedora example: one meta repo each for `fedora` and `updates`, synced on the schedule you test against.
 
 - **Filters:** architectures, include/exclude globs on package name, and keep-latest N versions.
 - **Schedule:** manual, daily, weekly or monthly, with a time and time zone. A schedule missed while the service was down runs once at startup. Sync now runs on demand.
@@ -241,8 +241,18 @@ A mirror is an empty first-stage repo that copies an upstream dnf repo. Give it 
 - **Credentials:** optional username and token for the upstream, stored sealed with `SECRET_KEY` and never returned by the API.
 - **Batches:** every sync is a numbered batch. A batch can be promoted to the next stage as a unit, and again from each later stage it reaches.
 - **First sync:** a sync publishes only when it is fully downloaded and verified, so a big repo shows nothing until the whole first sync finishes. A sync stops after 6 hours, so a very large first sync may take more than one run; files already staged and verified are reused, not downloaded again. If a sync published but its metadata rebuild failed, the next sync retries the rebuild even when nothing new is upstream. Syncs are additive: upstream deletions are not mirrored, and a package you delete by hand comes back at the next sync.
-- **Disk:** the mirror's size and the staging directory (`<DATA_DIR>/mirror-staging`) are the operator's concern. Staging is not cleaned up automatically. Internal and private upstream URLs are allowed (admins are trusted).
+- **Disk:** the mirror's size and the staging directory (`<DATA_DIR>/mirror-staging`) are the operator's concern. Staging is removed only when the repo is deleted or the release destroyed. Internal and private upstream URLs are allowed (admins are trusted).
 - **Editing:** saving replaces every field except the credentials and the mode (both kept when omitted). Incremental `createrepo_c --update` exists but is off (no measured speedup). Frozen snapshot URLs are not supported yet (see `docs/TODO.md`).
+
+### Meta repos: one mirror, many releases
+
+Import a `.repo` file (or type a URL) that uses `$releasever`, `$basearch` or `$arch` and give the values you want, for example `44 45`. The repo becomes a **meta repo**, with a normal repo behind it for each release and architecture (`protonvpn-44`, `protonvpn-45`).
+
+- **Clients** use one file for all releases, `/r/protonvpn/protonvpn.repo`, with `baseurl=<BASE_URL>/r/protonvpn/$releasever/` (plus `$basearch/` when upstream uses it). After an OS upgrade a host moves to its new release by itself. The file sets `skip_if_unavailable=1`, so a release you have not added yet gives a warning instead of failing every `dnf` command; the same goes for this server being down.
+- **Add a release or architecture** on the Releases tab. Upstream is checked first, and nothing is created for a release it does not have.
+- **Settings** (access, credentials, filters, schedule, retention, scanning, offload) are set on the meta repo and apply to every release, at `/r/protonvpn/44/` and `/r/protonvpn-44/` alike. An arches filter is refused when the URL varies by architecture.
+- **Destroy** a release, an architecture or one pair to delete its packages, metadata, staged downloads and history; the meta repo's activity log records it. Refused while it syncs or is linked to a promotion stage. Delete the meta repo itself once it has no releases.
+- rpm only. Mirrors saved before v1.7.0 kept only the filled-in URL: import them again to get a meta repo.
 
 ### Cache mode (pull-through)
 

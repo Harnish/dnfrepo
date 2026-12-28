@@ -75,6 +75,9 @@ func (a *RepoUsers) Routes(mux *http.ServeMux) {
 			errJSON(w, 404, "not found")
 			return
 		}
+		if locked(w, rp) {
+			return
+		}
 		var in struct {
 			UserIDs []int64 `json:"user_ids"`
 		}

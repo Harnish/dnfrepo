@@ -6,7 +6,8 @@ export class ApiError extends Error {
 
 export type Mode = 'public' | 'ips' | 'users'
 export type Kind = 'rpm' | 'deb'
-export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; scan_block_ingest: boolean; scan_block_promotion: boolean; offload: boolean; suite?: string; components?: string[]; arches?: string[] }
+export interface Repo { slug: string; name: string; kind: Kind; mode: Mode; previous: string | null; ips: string[]; keep: number; keep_overrides: Record<string, number>; scan_block_ingest: boolean; scan_block_promotion: boolean; offload: boolean; suite?: string; components?: string[]; arches?: string[]; /** Set on a meta repo: the URL variables its releases are picked by. */ meta_vars?: string[]; /** Set on a release: its meta repo. */ meta?: string; release?: string; arch?: string }
+export interface ReleaseResult { slug?: string; release: string; arch: string; error?: string }
 /** bytes: all files; deduped: the part hardlinked to another file. total.disk counts each file once. */
 export interface Usage { repos: Record<string, { bytes: number; deduped: number }>; total: { bytes: number; disk: number } }
 export interface OffloadCount { count: number; bytes: number }
@@ -27,7 +28,7 @@ export interface MirrorSchedule { frequency: 'manual' | 'daily' | 'weekly' | 'mo
 /** sync: download every wanted package on schedule. cache: publish upstream's index, fetch a package on first request. */
 export type MirrorMode = 'sync' | 'cache'
 export interface Mirror {
-  upstream_url: string; username: string; has_credentials: boolean; gpg_key: string; require_signature: boolean
+  upstream_url: string; username: string; has_credentials: boolean; gpg_key: string; gpg_key_url?: string; require_signature: boolean
   arches: string[]; include: string[]; exclude: string[]; keep_latest: number; schedule: MirrorSchedule
   mode: MirrorMode
   suite?: string; components?: string[]
@@ -109,7 +110,10 @@ export const api = {
   /** ref: a .sources file's text, its URL, or ppa:user/name. */
   parseApt: (ref: string) => req<{ sources: AptSource[] }>('POST', '/api/mirror/parse-repo', { repo_file: ref, kind: 'deb' }),
   mirror: (slug: string) => req<Mirror>('GET', `/api/repos/${e(slug)}/mirror`),
-  putMirror: (slug: string, body: MirrorInput) => req<Mirror>('PUT', `/api/repos/${e(slug)}/mirror`, body),
+  putMirror: (slug: string, body: MirrorInput) => req<Mirror & { created?: ReleaseResult[]; failed?: ReleaseResult[] }>('PUT', `/api/repos/${e(slug)}/mirror`, body),
+  /** An empty list means every value already in use. */
+  addReleases: (slug: string, releases: string[], arches: string[]) => req<{ created: ReleaseResult[]; failed: ReleaseResult[] }>('POST', `/api/repos/${e(slug)}/releases`, { releases, arches }),
+  destroyReleases: (slug: string, w: { release?: string; arch?: string }) => req<{ destroyed: string[] }>('DELETE', `/api/repos/${e(slug)}/releases?${new URLSearchParams(Object.entries(w).filter(([, v]) => v) as [string, string][])}`),
   deleteMirror: (slug: string) => req<unknown>('DELETE', `/api/repos/${e(slug)}/mirror`),
   syncNow: (slug: string) => req<{ status: string }>('POST', `/api/repos/${e(slug)}/mirror/sync`),
   batches: (slug: string) => req<Batch[]>('GET', `/api/repos/${e(slug)}/batches`),

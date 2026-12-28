@@ -1,6 +1,8 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api, ApiError, AptSource, Batch, Mirror, MirrorInput, MirrorMode, MirrorSchedule, RepoSection } from '../api'
 import { dayName, describeSchedule } from '../schedule'
+import { addSummary, isArchVar, urlVars } from '../releases'
 import BatchTable from './BatchTable'
 
 const browserTZ = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } catch { return 'UTC' } }
@@ -9,8 +11,9 @@ const fmt = (t: string | null) => (t ? new Date(t).toLocaleString() : '')
 const lines = (s: string) => s.split(/[\s,]+/).filter(Boolean)
 const defaultSchedule = (): MirrorSchedule => ({ frequency: 'manual', time_of_day: '02:00', timezone: browserTZ(), weekdays: [], day_of_month: 1, paused: false })
 
-/** Upstream, credentials, signature, filters and schedule form. `next` is the next stage's name, if any. */
-export default function MirrorPanel({ slug, deb = false, next, onChanged }: { slug: string; deb?: boolean; next?: string; onChanged: () => void }) {
+/** Upstream, credentials, signature, filters and schedule form. `next` is the next stage's name, if any.
+ *  metaVars: this is a meta repo, so the settings are its releases'. metaSlug: this is a release, so they are read-only. */
+export default function MirrorPanel({ slug, deb = false, next, metaVars = [], metaSlug, onChanged }: { slug: string; deb?: boolean; next?: string; metaVars?: string[]; metaSlug?: string; onChanged: () => void }) {
   const [m, setM] = useState<Mirror | null>(null) // null = not configured yet
   const [batches, setBatches] = useState<Batch[]>([])
   const [ready, setReady] = useState(false)
@@ -42,6 +45,7 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
   const [sched, setSched] = useState<MirrorSchedule>(defaultSchedule())
   const [mode, setMode] = useState<MirrorMode>('sync')
   const cache = mode === 'cache'
+  const isMeta = metaVars.length > 0
 
   const status = useCallback(async () => {
     try { setM(await api.mirror(slug)) } catch (x) { if (!(x instanceof ApiError && x.status === 404)) throw x }
@@ -74,7 +78,8 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
   }, [running, slug, onChanged])
 
   // variables to prompt for: those of the parsed section plus any the server reported missing
-  const shownVars = [...new Set([...(sections.find((s) => s.id === section)?.variables ?? []), ...varNames])]
+  const shownVars = deb || isMeta ? [] : [...new Set([...(src === 'url' ? urlVars(url) : sections.find((s) => s.id === section)?.variables ?? []), ...varNames])]
+  const varyArch = [...metaVars, ...shownVars].some(isArchVar) // each arch has its own URL, so there is nothing to filter
 
   async function parse() {
     setErr('')
@@ -101,7 +106,7 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
     setErr(''); setMsg('')
     if (sched.frequency === 'weekly' && sched.weekdays.length === 0) { setErr('Pick at least one weekday for a weekly schedule'); return }
     const body: MirrorInput = {
-      gpg_key: gpg, require_signature: reqSig, arches: lines(arches), include: lines(include), exclude: lines(exclude),
+      gpg_key: gpg, require_signature: reqSig, arches: varyArch ? [] : lines(arches), include: lines(include), exclude: lines(exclude),
       keep_latest: keepLatest, schedule: sched, mode,
     }
     if (deb) { body.suite = suite; body.components = lines(components) }
@@ -109,6 +114,8 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
     else {
       body.repo_file = repoFile
       if (section) body.section = section
+    }
+    if (!deb) {
       const used = shownVars.filter((n) => vars[n] !== undefined && vars[n] !== '')
       if (used.length) body.vars = Object.fromEntries(used.map((n) => [n, vars[n]]))
     }
@@ -118,7 +125,7 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
     try {
       const c = await api.putMirror(slug, body)
       setM(c); setToken(''); setClearCreds(false); setSectionIDs([]); setVarNames([]); setSections([])
-      fill(c); setSrc('url'); setMsg('Mirror saved'); onChanged(); await status()
+      fill(c); setSrc('url'); setMsg(['Mirror saved', addSummary(c)].filter(Boolean).join('. ')); onChanged(); await status()
     } catch (x) {
       if (x instanceof ApiError && x.status === 400) {
         const mv = x.data.missing_vars as string[] | undefined
@@ -164,7 +171,9 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
       <h2>Mirror</h2>
       {err && <p className="error" role="alert">{err}</p>}
       {msg && <p className="ok">{msg}</p>}
-      {m && (
+      {metaSlug && <p className="muted">The upstream, credentials, filters and schedule are set on <Link to={`/repos/${metaSlug}?tab=mirror`}>{metaSlug}</Link> and apply to all its releases.</p>}
+      {isMeta && <p className="muted">These settings apply to every release. Add or destroy releases on the Releases tab.</p>}
+      {m && !isMeta && (
         <div className="card">
           <p>
             Status: <strong>{m.state === 'running' ? (cache ? 'refreshing index…' : 'syncing…') : m.last_status || (cache ? 'index never refreshed' : 'never synced')}</strong>
@@ -173,12 +182,12 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
           <p className="muted">Last run: {fmt(m.last_run) || 'never'} · Next run: {fmt(m.next_run) || 'none'} · {describeSchedule(m.schedule)}</p>
           <div className="row">
             <button className="primary" onClick={sync} disabled={running}>{cache ? 'Refresh index' : 'Sync now'}</button>
-            <button onClick={remove} disabled={running}>Stop mirroring</button>
+            {!metaSlug && <button onClick={remove} disabled={running}>Stop mirroring</button>}
           </div>
         </div>
       )}
 
-      <form className="card" onSubmit={save}>
+      {!metaSlug && <form className="card" onSubmit={save}>
         <fieldset>
           <legend>Mode</legend>
           <label className="inline"><input type="radio" name="mode" checked={!cache} onChange={() => setMode('sync')} /> Sync: download every wanted package on schedule</label>
@@ -226,11 +235,12 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
               </select>
             </label>
           )}
-          {src === 'file' && shownVars.map((n) => (
-            <label key={n}>Value for <code>${n}</code>
-              <input value={vars[n] ?? ''} onChange={(e) => setVars({ ...vars, [n]: e.target.value })} required />
+          {shownVars.map((n) => (
+            <label key={n}>{n === 'releasever' ? 'Releases to mirror, for ' : isArchVar(n) ? 'Architectures to mirror, for ' : 'Value for '}<code>${n}</code>
+              <input value={vars[n] ?? ''} onChange={(e) => setVars({ ...vars, [n]: e.target.value })} placeholder={n === 'releasever' ? '44 45' : isArchVar(n) ? 'x86_64 aarch64' : ''} required />
             </label>
           ))}
+          {shownVars.some((n) => n === 'releasever' || isArchVar(n)) && <p className="muted">Saving makes this a meta repo: one <code>.repo</code> file for your machines, and a repo here for each value. You can add or destroy releases later.</p>}
         </fieldset>
 
         <fieldset>
@@ -246,13 +256,14 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
         <fieldset>
           <legend>Signature</legend>
           <label>GPG public key (armored)<textarea rows={4} value={gpg} onChange={(e) => setGpg(e.target.value)} /></label>
+          {m?.gpg_key_url && !gpg && <p className="muted">Fetched for each release from <code>{m.gpg_key_url}</code></p>}
           <label className="inline"><input type="checkbox" checked={reqSig} onChange={(e) => setReqSig(e.target.checked)} /> Require a valid signature</label>
         </fieldset>
 
         <fieldset>
           <legend>{cache ? 'Retention' : 'Filters'}</legend>
           <div className="row">
-            {(deb || !cache) && <label>Arches<input value={arches} onChange={(e) => setArches(e.target.value)} placeholder={deb ? 'amd64 arm64' : 'x86_64 noarch'} required={deb} /></label>}
+            {(deb || !cache) && !varyArch && <label>Arches<input value={arches} onChange={(e) => setArches(e.target.value)} placeholder={deb ? 'amd64 arm64' : 'x86_64 noarch'} required={deb} /></label>}
             {!cache && <>
             <label>Include (name globs)<input value={include} onChange={(e) => setInclude(e.target.value)} /></label>
             <label>Exclude (name globs)<input value={exclude} onChange={(e) => setExclude(e.target.value)} /></label>
@@ -288,9 +299,9 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
         </fieldset>
 
         <button className="primary">Save mirror</button>
-      </form>
+      </form>}
 
-      <BatchTable batches={batches} next={next} onPromote={promote} />
+      {!isMeta && <BatchTable batches={batches} next={next} onPromote={promote} />}
     </>
   )
 }

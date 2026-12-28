@@ -93,9 +93,9 @@ func (s *Store) ScanStatuses(ctx context.Context, digests []string) (map[string]
 	return out, rows.Err()
 }
 
-// SetRepoScan sets a repo's scan policy.
+// SetRepoScan sets a repo's scan policy, and that of a meta repo's releases.
 func (s *Store) SetRepoScan(ctx context.Context, id int64, blockIngest, blockPromotion bool) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE repos SET scan_block_ingest=$2, scan_block_promotion=$3 WHERE id=$1`, id, blockIngest, blockPromotion)
+	tag, err := s.pool.Exec(ctx, `UPDATE repos SET scan_block_ingest=$2, scan_block_promotion=$3 WHERE id=$1 OR meta_id=$1`, id, blockIngest, blockPromotion)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

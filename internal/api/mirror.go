@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -50,6 +51,7 @@ type mirrorJSON struct {
 	Username         string       `json:"username"`
 	HasCredentials   bool         `json:"has_credentials"`
 	GPGKey           string       `json:"gpg_key"`
+	GPGKeyURL        string       `json:"gpg_key_url,omitempty"` // meta repos: fetched for each release
 	RequireSignature bool         `json:"require_signature"`
 	Arches           []string     `json:"arches"`
 	Include          []string     `json:"include"`
@@ -76,7 +78,7 @@ func toMirrorJSON(m store.Mirror) mirrorJSON {
 	sc := m.Schedule
 	return mirrorJSON{
 		UpstreamURL: m.UpstreamURL, Username: m.Username, HasCredentials: m.Username != "" || len(m.TokenEnc) > 0,
-		GPGKey: m.GPGKey, RequireSignature: m.RequireSig,
+		GPGKey: m.GPGKey, GPGKeyURL: m.KeyURL, RequireSignature: m.RequireSig,
 		Arches: nn(m.Arches), Include: nn(m.Include), Exclude: nn(m.Exclude), KeepLatest: m.KeepLatest, Mode: m.Mode,
 		Schedule: scheduleJSON{sc.Frequency, sc.TimeOfDay, sc.Timezone, nn(sc.Weekdays), sc.DayOfMonth, sc.Paused},
 		State:    m.State, LastRun: ts(m.LastRun), LastStatus: m.LastStatus, LastError: m.LastError, NextRun: ts(m.NextRun),
@@ -179,10 +181,19 @@ func (a *Mirrors) Routes(mux *http.ServeMux) {
 		a.writeMirror(w, r.Context(), repo, m)
 	})
 	mux.HandleFunc("PUT /api/repos/{slug}/mirror", a.put)
+	mux.HandleFunc("POST /api/repos/{slug}/releases", a.addReleases)
+	mux.HandleFunc("DELETE /api/repos/{slug}/releases", a.destroyReleases)
 	mux.HandleFunc("DELETE /api/repos/{slug}/mirror", func(w http.ResponseWriter, r *http.Request) {
 		repo, err := a.Store.RepoBySlug(r.Context(), r.PathValue("slug"))
 		if err != nil {
 			errJSON(w, 404, "not found")
+			return
+		}
+		if locked(w, repo) {
+			return
+		}
+		if repo.IsMeta() {
+			errJSON(w, 409, "a meta repo stays a mirror; destroy its releases, then delete it")
 			return
 		}
 		wasCache, err := a.Store.IsCacheRepo(r.Context(), repo.ID)
@@ -239,7 +250,8 @@ func mirrorErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		errJSON(w, 404, "not a mirror")
-	case errors.Is(err, store.ErrBusy), errors.Is(err, store.ErrNotEligible), errors.Is(err, store.ErrModeChange):
+	case errors.Is(err, store.ErrBusy), errors.Is(err, store.ErrNotEligible), errors.Is(err, store.ErrModeChange),
+		errors.Is(err, store.ErrMetaRepo), errors.Is(err, store.ErrInChain):
 		errJSON(w, 409, err.Error())
 	default:
 		log.Printf("mirror api: %v", err)
@@ -261,6 +273,9 @@ func (a *Mirrors) put(w http.ResponseWriter, r *http.Request) {
 	repo, err := a.Store.RepoBySlug(ctx, r.PathValue("slug"))
 	if err != nil {
 		errJSON(w, 404, "not found")
+		return
+	}
+	if locked(w, repo) {
 		return
 	}
 	var in struct {
@@ -353,9 +368,41 @@ func (a *Mirrors) put(w http.ResponseWriter, r *http.Request) {
 		rawURL, kind = sectionURL(s)
 		rawKey, user, pass, requireSig = keyURL(s), s.Username, s.Password, requireSig || s.RepoGPGCheck
 	}
-	u, missing := mirror.ResolveVars(rawURL, in.Vars)
-	keyU, missingKey := mirror.ResolveVars(rawKey, in.Vars)
-	missing = append(missing, missingKey...)
+	// $releasever, $basearch and $arch stay in the URL of a meta repo, which has one repo per
+	// value; any other variable is filled in now.
+	var vary []string
+	if !isDeb {
+		vary = metaVars(rawURL)
+	}
+	if repo.IsMeta() && len(vary) == 0 {
+		errJSON(w, 400, "a meta repo's URL must use $releasever, $basearch or $arch")
+		return
+	}
+	fixed := maps.Clone(in.Vars)
+	maps.DeleteFunc(fixed, func(k, _ string) bool { return perRelease(vary, k) })
+	u, missing := mirror.ResolveVars(rawURL, fixed)
+	keyU, missingKey := mirror.ResolveVars(rawKey, fixed)
+	missing = slices.DeleteFunc(append(missing, missingKey...), func(v string) bool { return perRelease(vary, v) })
+	var want []release // to create on a first import
+	if len(vary) > 0 && !repo.IsMeta() {
+		var vers, arches []string
+		for _, v := range vary {
+			vals, err := metaValues(in.Vars[v])
+			if err != nil {
+				errJSON(w, 400, err.Error())
+				return
+			}
+			if len(vals) == 0 {
+				missing = append(missing, v)
+			}
+			if isArchVar(v) {
+				arches = vals
+			} else {
+				vers = vals
+			}
+		}
+		want = combos(vary, vers, arches)
+	}
 	slices.Sort(missing)
 	if missing = slices.Compact(missing); len(missing) > 0 {
 		writeJSON(w, 400, map[string]any{"error": "values needed for variables: " + strings.Join(missing, ", "), "missing_vars": missing})
@@ -427,34 +474,24 @@ func (a *Mirrors) put(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	err = nil
-	switch kind { // network calls last, after every cheap check
-	case "metalink":
-		u, err = mirror.ResolveMetalink(ctx, a.client(), u)
-	case "mirrorlist":
-		u, err = mirror.ResolveMirrorList(ctx, a.client(), u)
-	}
-	if err != nil {
-		errJSON(w, 400, "resolve "+kind+": "+err.Error()) // errors carry only the redacted URL
-		return
-	}
-	if !httpURL(u) {
-		errJSON(w, 400, "resolved "+kind+" URL must be http or https without embedded credentials")
-		return
-	}
-	key := in.GPGKey
-	if key == "" && keyU != "" {
-		if key, err = mirror.FetchKey(ctx, a.client(), keyU); err != nil {
-			errJSON(w, 400, "fetch gpgkey: "+err.Error())
-			return
+	if len(vary) > 0 {
+		if repo.IsMeta() && in.RepoFile == "" && u == old.UpstreamURL { // the form sends the stored URL back
+			kind, keyU = old.URLKind, old.KeyURL
 		}
-	}
-	if key != "" && !strings.Contains(key, "-----BEGIN PGP PUBLIC KEY BLOCK-----") {
-		errJSON(w, 400, "gpg_key must be an ASCII-armored public key")
+		a.putMeta(w, r, repo, old, store.Mirror{RepoID: repo.ID, UpstreamURL: u, URLKind: kind, KeyURL: keyU, MetaVars: vary, Username: username,
+			TokenEnc: tokenEnc, GPGKey: in.GPGKey, RequireSig: requireSig, Arches: in.Arches, Include: in.Include, Exclude: in.Exclude,
+			KeepLatest: in.KeepLatest, Mode: mode, Schedule: sc}, want)
 		return
 	}
-	if requireSig && key == "" {
-		errJSON(w, 400, "require_signature (or repo_gpgcheck=1) needs a gpg_key")
+
+	// network calls last, after every cheap check
+	if u, err = a.resolveURL(ctx, kind, u); err != nil {
+		errJSON(w, 400, err.Error())
+		return
+	}
+	key, err := a.signingKey(ctx, in.GPGKey, keyU, requireSig)
+	if err != nil {
+		errJSON(w, 400, err.Error())
 		return
 	}
 	next, err := mirror.NextRun(sc, time.Now()) // stored so saving a schedule never triggers an immediate run

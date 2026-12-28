@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/netip"
@@ -20,6 +21,8 @@ type Repos struct {
 	Store    *store.Store
 	DataDir  string
 	OnChange func(slug string) // called after a repo is created; wired to Publisher.Rebuild
+	// Destroy deletes a repo with everything it holds; wired to Syncer.Destroy.
+	Destroy func(context.Context, store.Repo) error
 }
 
 type repoJSON struct {
@@ -37,6 +40,11 @@ type repoJSON struct {
 	ScanBlockPromotion bool `json:"scan_block_promotion"`
 	Offload            bool `json:"offload"`
 
+	MetaVars []string `json:"meta_vars,omitempty"` // meta repos: the URL variables its releases are picked by
+	Meta     string   `json:"meta,omitempty"`      // releases: their meta repo's slug
+	Release  string   `json:"release,omitempty"`
+	Arch     string   `json:"arch,omitempty"`
+
 	// deb repos only
 	Suite      string   `json:"suite,omitempty"`
 	Components []string `json:"components,omitempty"`
@@ -45,7 +53,11 @@ type repoJSON struct {
 
 func (a *Repos) toJSON(r *http.Request, rp store.Repo, byID map[int64]string) (repoJSON, error) {
 	out := repoJSON{Kind: rp.Kind, Slug: rp.Slug, Name: rp.Name, Mode: string(rp.Mode), IPs: []string{},
-		ScanBlockIngest: rp.ScanBlockIngest, ScanBlockPromotion: rp.ScanBlockPromotion, Offload: rp.Offload}
+		ScanBlockIngest: rp.ScanBlockIngest, ScanBlockPromotion: rp.ScanBlockPromotion, Offload: rp.Offload,
+		MetaVars: rp.MetaVars, Release: rp.Release, Arch: rp.Arch}
+	if rp.MetaID != nil {
+		out.Meta = byID[*rp.MetaID]
+	}
 	if rp.Kind == store.KindDeb {
 		d, err := a.Store.DebRepoByID(r.Context(), rp.ID)
 		if err != nil {
@@ -75,7 +87,7 @@ func (a *Repos) storeErr(w http.ResponseWriter, err error) {
 		errJSON(w, 404, err.Error())
 	case errors.Is(err, store.ErrBadSlug), errors.Is(err, store.ErrBadDeb):
 		errJSON(w, 400, err.Error())
-	case errors.Is(err, store.ErrChain), errors.Is(err, store.ErrInChain), errors.Is(err, store.ErrExists), errors.Is(err, store.ErrHasContent), errors.Is(err, store.ErrMirrorRepo), errors.Is(err, store.ErrBusy):
+	case errors.Is(err, store.ErrChain), errors.Is(err, store.ErrInChain), errors.Is(err, store.ErrExists), errors.Is(err, store.ErrHasContent), errors.Is(err, store.ErrMirrorRepo), errors.Is(err, store.ErrBusy), errors.Is(err, store.ErrHasReleases):
 		errJSON(w, 409, err.Error())
 	default:
 		errJSON(w, 500, "internal error")
@@ -190,8 +202,11 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			return
 		}
 		byID := map[int64]string{}
-		if rp.PreviousID != nil {
-			if p, err := a.Store.RepoByID(r.Context(), *rp.PreviousID); err == nil {
+		for _, id := range []*int64{rp.PreviousID, rp.MetaID} {
+			if id == nil {
+				continue
+			}
+			if p, err := a.Store.RepoByID(r.Context(), *id); err == nil {
 				byID[p.ID] = p.Slug
 			}
 		}
@@ -216,6 +231,9 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			Offload            *bool
 		}
 		if !decode(w, r, &in) {
+			return
+		}
+		if (in.Mode != "" || in.ScanBlockIngest != nil || in.ScanBlockPromotion != nil || in.Offload != nil) && locked(w, rp) {
 			return
 		}
 		if in.Arches != nil && rp.Kind != store.KindDeb {
@@ -303,17 +321,23 @@ func (a *Repos) Routes(mux *http.ServeMux) {
 			a.storeErr(w, err)
 			return
 		}
-		if err := a.Store.DeleteRepo(r.Context(), rp.ID); err != nil {
+		if rp.MetaID != nil {
+			errJSON(w, 409, "this is a release of a meta repo; destroy it there")
+			return
+		}
+		if err := a.Destroy(r.Context(), rp); err != nil {
 			a.storeErr(w, err)
 			return
 		}
-		os.RemoveAll(filepath.Join(a.DataDir, "repos", rp.Slug))
 		writeJSON(w, 200, map[string]string{"status": "deleted"})
 	})
 	mux.HandleFunc("PUT /api/repos/{slug}/ips", func(w http.ResponseWriter, r *http.Request) {
 		rp, err := a.Store.RepoBySlug(r.Context(), r.PathValue("slug"))
 		if err != nil {
 			a.storeErr(w, err)
+			return
+		}
+		if locked(w, rp) {
 			return
 		}
 		var in struct{ IPs []string }

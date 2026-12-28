@@ -53,7 +53,8 @@ func ClientIP(r *http.Request, trusted []netip.Prefix) netip.Addr {
 	return peer
 }
 
-// Guard wraps next with the access check for the repo named by slugOf(r).
+// Guard wraps next with the access check for the repo named by slugOf(r). A meta repo's release
+// is checked against the meta repo's allowlist and grants; its mode always equals the meta's.
 func Guard(st RepoStore, trusted []netip.Prefix) func(slugOf func(*http.Request) string, next http.Handler) http.Handler {
 	th := NewThrottle()
 	return func(slugOf func(*http.Request) string, next http.Handler) http.Handler {
@@ -66,7 +67,7 @@ func Guard(st RepoStore, trusted []netip.Prefix) func(slugOf func(*http.Request)
 			switch repo.Mode {
 			case store.ModePublic:
 			case store.ModeIPs:
-				ips, err := st.RepoIPs(r.Context(), repo.ID)
+				ips, err := st.RepoIPs(r.Context(), repo.AccessID())
 				if err != nil {
 					http.Error(w, "internal error", 500)
 					return
@@ -87,7 +88,7 @@ func Guard(st RepoStore, trusted []netip.Prefix) func(slugOf func(*http.Request)
 					http.Error(w, "authentication required", http.StatusUnauthorized)
 					return
 				}
-				good, err := st.CheckRepoToken(r.Context(), repo.ID, user, pass)
+				good, err := st.CheckRepoToken(r.Context(), repo.AccessID(), user, pass)
 				if err != nil {
 					http.Error(w, "internal error", 500)
 					return

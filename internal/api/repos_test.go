@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"dnfrepo/internal/mirror"
+	"dnfrepo/internal/pipeline"
 	"dnfrepo/internal/store"
 	"encoding/json"
 	"os"
@@ -36,7 +38,8 @@ func TestCreateRepoMakesDirAndFiresHook(t *testing.T) {
 
 func TestChainViaAPIAndDeleteGuard(t *testing.T) {
 	e := newEnv(t)
-	(&Repos{Store: e.St, DataDir: t.TempDir()}).Routes(e.Mux)
+	dir := t.TempDir()
+	(&Repos{Store: e.St, DataDir: dir, Destroy: destroyer(e, dir)}).Routes(e.Mux)
 	e.Do("POST", "/api/repos", `{"slug":"dev","name":"Dev","mode":"public"}`)
 	if w := e.Do("POST", "/api/repos", `{"slug":"test","name":"Test","mode":"ips","previous":"dev"}`); w.Code != 201 {
 		t.Fatalf("create test: %d %s", w.Code, w.Body)
@@ -82,7 +85,7 @@ func TestRelinkRepoWithPackagesIs409(t *testing.T) {
 func TestDeleteRepoWhileMirrorSyncsIs409(t *testing.T) {
 	e := newEnv(t)
 	dir := t.TempDir()
-	(&Repos{Store: e.St, DataDir: dir}).Routes(e.Mux)
+	(&Repos{Store: e.St, DataDir: dir, Destroy: destroyer(e, dir)}).Routes(e.Mux)
 	e.Do("POST", "/api/repos", `{"slug":"m","name":"M","mode":"public"}`)
 	r, _ := e.St.RepoBySlug(context.Background(), "m")
 	if err := e.St.SetMirror(context.Background(), store.Mirror{RepoID: r.ID, UpstreamURL: "https://u/"}); err != nil {
@@ -98,4 +101,8 @@ func TestDeleteRepoWhileMirrorSyncsIs409(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "repos", "m")); err != nil {
 		t.Fatalf("repo dir removed: %v", err)
 	}
+}
+
+func destroyer(e *env, dir string) func(context.Context, store.Repo) error {
+	return (&mirror.Syncer{Store: e.St, Pipeline: &pipeline.Service{Store: e.St, Publisher: nopPub{dir}}}).Destroy
 }

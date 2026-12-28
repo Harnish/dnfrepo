@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { byLastPulled, nextMirrorFor } from '../mirrorState'
 import MirrorPanel from './MirrorPanel'
 import BatchTable from './BatchTable'
+import Releases from './Releases'
 import { FilterBox, Pager, SortTh, usePaged, useTable } from './Pager'
 import { api, ApiError, AuditEvent, Batch, fmtSize, Mode, Pkg, Repo, RepoUser, Source, sourcesListLine } from '../api'
 import { anyPending } from '../scan'
@@ -40,6 +41,9 @@ export default function RepoDetail() {
   const deb = repo?.kind === 'deb'
   const first = repo ? !repo.previous : false
   const isMirror = mirrorFor === slug && first
+  const isMeta = !!repo?.meta_vars?.length // holds no packages itself, its releases do
+  const isRelease = !!repo?.meta // access and settings come from its meta repo
+  const releases = repos.filter((r) => r.meta === slug)
   const cache = isMirror && cacheFor === slug
   const scanOn = !!scanCfg?.packages
   const cols = (deb ? 9 : 8) + (cache ? 1 : 0) + (scanOn ? 1 : 0)
@@ -56,13 +60,13 @@ export default function RepoDetail() {
 
   const showBatches = !isMirror && batches.length > 0
   const tabs: [string, string][] = [
-    ['packages', `Packages (${pkgs.length})`],
+    isMeta ? ['releases', `Releases (${releases.length})`] : ['packages', `Packages (${pkgs.length})`],
     ...(first && !isMirror ? [['sources', `Sources (${sources.length})`] as [string, string]] : []),
     ...(isMirror ? [['mirror', 'Mirror'] as [string, string]] : []),
     ...(showBatches ? [['batches', `Batches (${batches.length})`] as [string, string]] : []),
-    ['access', 'Access'], ['retention', 'Retention'], ['scanning', 'Scanning'], ['activity', 'Activity'], ['pipeline', 'Pipeline'],
+    ...(isRelease ? [] : [['access', 'Access'], ['retention', 'Retention'], ['scanning', 'Scanning']] as [string, string][]), ['activity', 'Activity'], ['pipeline', 'Pipeline'],
   ]
-  const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'packages'
+  const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab')! : tabs[0][0]
   const setTab = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); n.delete('source'); return n }, { replace: true })
 
   const run = async (f: () => Promise<unknown>, ok = '') => {
@@ -121,7 +125,8 @@ export default function RepoDetail() {
     <>
       <h1>{repo.name} <span className={`badge ${repo.mode}`}>{repo.mode}</span></h1>
       <p>
-        <a href={`/r/${slug}/`}>Browse</a> · {!deb && <><a href={`/r/${slug}/${slug}.repo`}>{slug}.repo</a> · </>}<a href={`/r/${slug}/feed.xml`}>RSS</a>
+        <a href={`/r/${slug}/`}>Browse</a> · {!deb && <><a href={`/r/${slug}/${slug}.repo`}>{slug}.repo</a></>}{!isMeta && <>{!deb && ' · '}<a href={`/r/${slug}/feed.xml`}>RSS</a></>}
+        {isRelease && <> · release of <Link to={`/repos/${repo.meta}`}>{repo.meta}</Link>, which sets its access, retention and mirror settings</>}
         {repo.previous && <> · promoted from <Link to={`/repos/${repo.previous}`}>{repo.previous}</Link></>}
         {next && <> · promotes to <Link to={`/repos/${next.slug}`}>{next.name}</Link></>}
       </p>
@@ -142,6 +147,7 @@ export default function RepoDetail() {
         ))}
       </nav>
 
+      {tab === 'releases' && <Releases meta={repo} releases={releases} onChanged={load} />}
       {tab === 'packages' && <>
       {source && <p>From <strong>{source}</strong>: {listed.length} package{listed.length === 1 ? '' : 's'}, {fmtSize(listed.reduce((n, p) => n + p.size, 0))} · <button type="button" onClick={() => setTab('packages')}>Show all packages</button></p>}
       {listed.length > 0 && <FilterBox {...pkgT.filter} />}
@@ -284,7 +290,7 @@ export default function RepoDetail() {
         </>
       )}
 
-      {tab === 'mirror' && <MirrorPanel slug={slug} deb={deb} next={next?.name} onChanged={load} />}
+      {tab === 'mirror' && <MirrorPanel slug={slug} deb={deb} next={next?.name} metaVars={repo.meta_vars} metaSlug={repo.meta} onChanged={load} />}
       {/* batches promoted into a later stage (or left on a former mirror) stay promotable */}
       {tab === 'batches' && (
         <BatchTable batches={batches} next={next?.name} onPromote={(b) => next && confirm(`Promote every package from batch ${b.id} to ${next.name}?`) && run(async () => {
@@ -296,9 +302,9 @@ export default function RepoDetail() {
       {tab === 'pipeline' && <>
       <div className="row">
         {repo.previous && <button onClick={() => run(async () => { await api.setPrevious(slug, null); await load() })}>Unlink from {repo.previous}</button>}
-        <button onClick={() => confirm(`Delete repo ${slug} and its files?`) && run(async () => { await api.deleteRepo(slug); nav('/') })}>Delete repo</button>
+        {!isRelease && <button onClick={() => confirm(`Delete repo ${slug} and its files?`) && run(async () => { await api.deleteRepo(slug); nav('/') })}>Delete repo</button>}
       </div>
-      <p className="muted">A repo in the middle of a chain can't be deleted until it's unlinked.</p>
+      <p className="muted">{isRelease ? <>Destroy this release from <Link to={`/repos/${repo.meta}`}>{repo.meta}</Link>.</> : isMeta ? 'A meta repo can be deleted once all its releases are destroyed.' : "A repo in the middle of a chain can't be deleted until it's unlinked."}</p>
       </>}
 
       {tab === 'activity' && <>

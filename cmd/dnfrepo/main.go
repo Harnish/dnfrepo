@@ -153,7 +153,7 @@ func main() {
 		Registry:  regAPI,
 		V2:        v2,
 		Admin:     admin,
-		Repos:     &api.Repos{Store: st, DataDir: cfg.DataDir, OnChange: rebuild, Offload: off},
+		Repos:     &api.Repos{Store: st, DataDir: cfg.DataDir, OnChange: rebuild, Offload: off, Destroy: syncer.Destroy},
 		RepoUsers: &api.RepoUsers{Store: st},
 		Packages:  &api.Packages{Pipeline: pl, Actor: actor},
 		Sources:   &api.Sources{Store: st, Scheduler: sch},

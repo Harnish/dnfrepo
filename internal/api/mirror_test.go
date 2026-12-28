@@ -26,7 +26,6 @@ func mirrorEnv(t *testing.T) (*env, *Mirrors, string) {
 	dir := t.TempDir()
 	pl := &pipeline.Service{Store: e.St, Publisher: nopPub{dir}, MaxBytes: 1 << 20}
 	actor := func(*http.Request) string { return "admin@x.org" }
-	(&Repos{Store: e.St, DataDir: dir}).Routes(e.Mux)
 	pk := &Packages{Pipeline: pl, Actor: actor}
 	pk.Routes(e.Mux)
 	pk.RoutesPromote(e.Mux)
@@ -38,6 +37,7 @@ func mirrorEnv(t *testing.T) (*env, *Mirrors, string) {
 	m := &Mirrors{Store: e.St, Syncer: &mirror.Syncer{Store: e.St, Pipeline: pl, StagingDir: filepath.Join(dir, "staging")},
 		Box: box, Actor: actor}
 	m.Routes(e.Mux)
+	(&Repos{Store: e.St, DataDir: dir, Destroy: m.Syncer.Destroy}).Routes(e.Mux)
 	return e, m, dir
 }
 
@@ -187,8 +187,8 @@ func TestPutMirrorMissingVarsListsThem(t *testing.T) {
 func TestPutMirrorResolvesBaseurlVars(t *testing.T) {
 	e, _, _ := mirrorEnv(t)
 	mkRepo(t, e, "dev", "")
-	b, _ := json.Marshal(map[string]any{"repo_file": "[a]\nbaseurl=https://h/a/\n[b]\nbaseurl=https://h/$releasever/$basearch/\n",
-		"section": "b", "vars": map[string]string{"releasever": "42", "basearch": "x86_64"}})
+	b, _ := json.Marshal(map[string]any{"repo_file": "[a]\nbaseurl=https://h/a/\n[b]\nbaseurl=https://h/$stream/$flavor/\n",
+		"section": "b", "vars": map[string]string{"stream": "42", "flavor": "x86_64"}})
 	putMirror(t, e, "dev", string(b), 200)
 	if m, _ := e.St.MirrorByRepo(context.Background(), mkRepoID(t, e, "dev")); m.UpstreamURL != "https://h/42/x86_64/" {
 		t.Fatalf("stored %q", m.UpstreamURL)
@@ -198,7 +198,7 @@ func TestPutMirrorResolvesBaseurlVars(t *testing.T) {
 		fmt.Fprintln(w, "# comment\nhttps://m1/fedora/42/\nhttps://m2/fedora/42/")
 	}))
 	defer ml.Close()
-	b, _ = json.Marshal(map[string]any{"repo_file": "[f]\nmirrorlist=" + ml.URL + "/list?r=$releasever\n", "vars": map[string]string{"releasever": "42"}})
+	b, _ = json.Marshal(map[string]any{"repo_file": "[f]\nmirrorlist=" + ml.URL + "/list?r=$stream\n", "vars": map[string]string{"stream": "42"}})
 	putMirror(t, e, "dev", string(b), 200)
 	if m, _ := e.St.MirrorByRepo(context.Background(), mkRepoID(t, e, "dev")); m.UpstreamURL != "https://m1/fedora/42/" {
 		t.Fatalf("mirrorlist stored %q", m.UpstreamURL)
@@ -502,7 +502,7 @@ func TestRepoFileByURLAndAptImport(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/x.repo":
-			fmt.Fprint(w, "[x]\nname=X\nbaseurl=https://h/$releasever/\n")
+			fmt.Fprint(w, "[x]\nname=X\nbaseurl=https://h/$stream/\n")
 		case "/x.sources":
 			fmt.Fprint(w, "Types: deb\nURIs: https://h/debian\nSuites: noble\nComponents: main\n")
 		default:
@@ -519,7 +519,7 @@ func TestRepoFileByURLAndAptImport(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	if s := parse(up.URL+"/x.repo", "", 200); !strings.Contains(s, `"releasever"`) {
+	if s := parse(up.URL+"/x.repo", "", 200); !strings.Contains(s, `"stream"`) {
 		t.Fatal(s)
 	}
 	if s := parse(up.URL+"/x.sources", "deb", 200); !strings.Contains(s, `"suite":"noble"`) {
@@ -531,7 +531,7 @@ func TestRepoFileByURLAndAptImport(t *testing.T) {
 
 	mkRepo(t, e, "dev", "")
 	putMirror(t, e, "dev", `{"repo_file":"`+up.URL+`/x.repo"}`, 400) // releasever missing
-	w := putMirror(t, e, "dev", `{"repo_file":"`+up.URL+`/x.repo","vars":{"releasever":"44"}}`, 200)
+	w := putMirror(t, e, "dev", `{"repo_file":"`+up.URL+`/x.repo","vars":{"stream":"44"}}`, 200)
 	if !strings.Contains(w.Body.String(), `"upstream_url":"https://h/44/"`) {
 		t.Fatal(w.Body.String())
 	}

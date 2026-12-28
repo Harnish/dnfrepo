@@ -33,6 +33,8 @@ type Schedule struct {
 type Mirror struct {
 	RepoID                   int64
 	UpstreamURL, Username    string
+	URLKind, KeyURL          string   // meta repo's template only: baseurl/metalink/mirrorlist, and the gpgkey URL
+	MetaVars                 []string // write only: makes the repo a meta repo picked by these variables
 	TokenEnc                 []byte
 	GPGKey                   string
 	RequireSig               bool
@@ -46,13 +48,13 @@ type Mirror struct {
 }
 
 const mirrorCols = `repo_id, upstream_url, username, token_enc, gpg_key, require_sig, arches, include_pat, exclude_pat,
-	keep_latest, frequency, time_of_day, timezone, weekdays, day_of_month, paused, state, last_run, last_status, last_error, next_run, mode`
+	keep_latest, frequency, time_of_day, timezone, weekdays, day_of_month, paused, state, last_run, last_status, last_error, next_run, mode, url_kind, key_url`
 
 func scanMirror(row pgx.Row) (Mirror, error) {
 	var m Mirror
 	err := row.Scan(&m.RepoID, &m.UpstreamURL, &m.Username, &m.TokenEnc, &m.GPGKey, &m.RequireSig, &m.Arches, &m.Include, &m.Exclude,
 		&m.KeepLatest, &m.Schedule.Frequency, &m.Schedule.TimeOfDay, &m.Schedule.Timezone, &m.Schedule.Weekdays, &m.Schedule.DayOfMonth,
-		&m.Schedule.Paused, &m.State, &m.LastRun, &m.LastStatus, &m.LastError, &m.NextRun, &m.Mode)
+		&m.Schedule.Paused, &m.State, &m.LastRun, &m.LastStatus, &m.LastError, &m.NextRun, &m.Mode, &m.URLKind, &m.KeyURL)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return m, ErrNotFound
 	}
@@ -76,6 +78,13 @@ func (s *Store) SetMirror(ctx context.Context, m Mirror) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
+	if err := setMirror(ctx, tx, m); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func setMirror(ctx context.Context, tx pgx.Tx, m Mirror) error {
 	var prev *int64
 	if err := tx.QueryRow(ctx, `SELECT previous_id FROM repos WHERE id=$1 FOR UPDATE`, m.RepoID).Scan(&prev); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -86,15 +95,18 @@ func (s *Store) SetMirror(ctx context.Context, m Mirror) error {
 	if m.Mode == "" {
 		m.Mode = ModeSync
 	}
+	if m.URLKind == "" {
+		m.URLKind = "baseurl"
+	}
 	var oldMode string
-	err = tx.QueryRow(ctx, `SELECT mode FROM mirrors WHERE repo_id=$1`, m.RepoID).Scan(&oldMode)
+	err := tx.QueryRow(ctx, `SELECT mode FROM mirrors WHERE repo_id=$1`, m.RepoID).Scan(&oldMode)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
 	exists := err == nil
 	if exists && oldMode != m.Mode {
 		var has bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM packages WHERE repo_id=$1)`, m.RepoID).Scan(&has); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM packages p JOIN repos r ON r.id=p.repo_id WHERE r.id=$1 OR r.meta_id=$1)`, m.RepoID).Scan(&has); err != nil {
 			return err
 		}
 		if has {
@@ -110,19 +122,29 @@ func (s *Store) SetMirror(ctx context.Context, m Mirror) error {
 			return ErrNotEligible
 		}
 	}
+	if len(m.MetaVars) > 0 { // a meta repo holds no packages, and nothing is promoted from it
+		tag, err := tx.Exec(ctx, `UPDATE repos SET meta_vars=$2 WHERE id=$1 AND kind='rpm' AND meta_id IS NULL
+			AND NOT EXISTS(SELECT 1 FROM packages WHERE repo_id=$1) AND NOT EXISTS(SELECT 1 FROM repos n WHERE n.previous_id=$1)`, m.RepoID, m.MetaVars)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNotEligible
+		}
+	}
 	sc := m.Schedule
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO mirrors(repo_id, upstream_url, username, token_enc, gpg_key, require_sig, arches, include_pat, exclude_pat,
-			keep_latest, frequency, time_of_day, timezone, weekdays, day_of_month, paused, next_run, mode)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+			keep_latest, frequency, time_of_day, timezone, weekdays, day_of_month, paused, next_run, mode, url_kind, key_url)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 		ON CONFLICT (repo_id) DO UPDATE SET upstream_url=$2, username=$3, token_enc=$4, gpg_key=$5, require_sig=$6, arches=$7,
 			include_pat=$8, exclude_pat=$9, keep_latest=$10, frequency=$11, time_of_day=$12, timezone=$13, weekdays=$14,
-			day_of_month=$15, paused=$16, next_run=$17, mode=$18`,
+			day_of_month=$15, paused=$16, next_run=$17, mode=$18, url_kind=$19, key_url=$20`,
 		m.RepoID, m.UpstreamURL, m.Username, m.TokenEnc, m.GPGKey, m.RequireSig, nn(m.Arches), nn(m.Include), nn(m.Exclude),
-		m.KeepLatest, sc.Frequency, sc.TimeOfDay, sc.Timezone, nn(sc.Weekdays), sc.DayOfMonth, sc.Paused, m.NextRun, m.Mode); err != nil {
+		m.KeepLatest, sc.Frequency, sc.TimeOfDay, sc.Timezone, nn(sc.Weekdays), sc.DayOfMonth, sc.Paused, m.NextRun, m.Mode, m.URLKind, m.KeyURL); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	return nil
 }
 
 func (s *Store) MirrorByRepo(ctx context.Context, repoID int64) (Mirror, error) {
@@ -161,9 +183,11 @@ func (s *Store) IsMirror(ctx context.Context, repoID int64) (bool, error) {
 	return ok, err
 }
 
-// ClaimMirror moves idle to running: ErrBusy if already running, ErrNotFound if not a mirror.
+// ClaimMirror moves idle to running: ErrBusy if already running, ErrNotFound if not a mirror,
+// ErrMetaRepo for a meta repo (its mirror row is only a template).
 func (s *Store) ClaimMirror(ctx context.Context, repoID int64) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE mirrors SET state='running' WHERE repo_id=$1 AND state='idle'`, repoID)
+	tag, err := s.pool.Exec(ctx, `UPDATE mirrors SET state='running' WHERE repo_id=$1 AND state='idle'
+		AND repo_id NOT IN (SELECT id FROM repos WHERE meta_vars <> '{}')`, repoID)
 	if err != nil {
 		return err
 	}
@@ -175,6 +199,11 @@ func (s *Store) ClaimMirror(ctx context.Context, repoID int64) error {
 	} else if !ok {
 		return ErrNotFound
 	}
+	if r, err := s.RepoByID(ctx, repoID); err != nil {
+		return err
+	} else if r.IsMeta() {
+		return ErrMetaRepo
+	}
 	return ErrBusy
 }
 
@@ -183,7 +212,7 @@ func (s *Store) ClaimMirror(ctx context.Context, repoID int64) error {
 func (s *Store) ClaimDueMirror(ctx context.Context, now time.Time) (*Mirror, error) {
 	m, err := scanMirror(s.pool.QueryRow(ctx, `
 		UPDATE mirrors SET state='running' WHERE repo_id=(
-			SELECT repo_id FROM mirrors WHERE state='idle' AND NOT paused AND frequency<>'manual' AND (next_run IS NULL OR next_run<=$1)
+			SELECT repo_id FROM mirrors WHERE state='idle' AND NOT paused AND frequency<>'manual' AND repo_id NOT IN (SELECT id FROM repos WHERE meta_vars <> '{}') AND (next_run IS NULL OR next_run<=$1)
 			ORDER BY next_run NULLS FIRST LIMIT 1 FOR UPDATE SKIP LOCKED)
 		RETURNING `+mirrorCols, now))
 	if errors.Is(err, ErrNotFound) {

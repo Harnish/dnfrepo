@@ -113,11 +113,25 @@ jq -n --arg tok "$UPSTREAM_TOKEN" '{upstream_url:"https://pkgs.example.org/el9/x
   curl -fsS -X PUT -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @- "$BASE/api/repos/el9/mirror"
 ```
 
-- Variables are substituted and a metalink/mirrorlist is resolved to its first URL now; the resolved URL is stored. From a `.repo` file an http(s) `gpgkey` is fetched and `repo_gpgcheck=1` sets `require_signature`; `username`/`password` become the credentials.
+- `$releasever`, `$basearch` and `$arch` in the URL make the repo a **meta repo** (see [Releases](#releases-of-a-meta-repo)): their `vars` may list several values (`"44 45"`). Later `PUT`s take the URL with its variables, need no `vars`, and apply to every release.
+- Other variables are substituted and a metalink/mirrorlist is resolved to its first URL now; the resolved URL is stored. From a `.repo` file an http(s) `gpgkey` is fetched and `repo_gpgcheck=1` sets `require_signature`; `username`/`password` become the credentials.
 - PUT replaces every field except the credentials: an omitted `gpg_key`, filter or `schedule` is cleared. Omitting `token` keeps the stored one (this needs `SECRET_KEY`); `token:""` clears it; `clear_credentials:true` removes username and token. Only the first http(s) `gpgkey` URL of a `.repo` section is used.
 - `200`: the config (as GET). `400`: bad URL or schedule, `{"error","missing_vars":[...]}`, `{"error","sections":[ids]}` when a section must be chosen, credentials without `SECRET_KEY`, `require_signature` without a key. `409`: repo has packages or sources, or is a later stage.
 
 **Deb mirrors:** `PUT` on a deb repo takes `upstream_url` (the archive base, e.g. `https://deb.debian.org/debian/`), `suite` (required), `components` and `arches` (required, at least one real arch; they are also stored on the repo), plus the credential, `gpg_key`, `require_signature`, `include`, `exclude`, `keep_latest` and `schedule` fields above. `repo_file` is `400` for deb repos (read it with `parse-repo` first), and `suite`/`components` on an rpm repo are `400`. `GET` additionally returns `suite` and `components`.
+
+### Releases of a meta repo
+
+The import's `200` also has `created` and `failed` lists; if no wanted release exists upstream it is `400` and nothing is saved. In `GET /api/repos`, a meta repo has `meta_vars`, and a release has `meta` (its meta repo's slug), `release` and `arch`.
+
+`POST /api/repos/{slug}/releases` with `{"releases":["46"],"arches":["x86_64"]}` adds every combination not there yet and starts syncing it. An omitted list means every value already in use.
+
+- `201 {"created":[{"slug":"pv-46","release":"46","arch":""}],"failed":[{"release":"46","arch":"aarch64","error":"..."}]}`
+- `400` bad value, or none could be created (`failed` says why). `409` not a meta repo, or already added.
+
+`DELETE /api/repos/{slug}/releases?release=44&arch=x86_64` (one or both) destroys every matching release with its packages, metadata and history: `200 {"destroyed":["pv-44-x86-64"]}`. `404` no match. `409` if any of them is syncing or linked to a stage; then none is removed.
+
+On a release itself, changing access, retention, scanning, offload or the mirror, and deleting the repo, are `409`: use its meta repo.
 
 ### Read / remove: `GET`, `DELETE /api/repos/{slug}/mirror`
 

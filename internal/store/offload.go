@@ -27,9 +27,9 @@ type OffloadCount struct {
 	Bytes int64 `json:"bytes"`
 }
 
-// SetRepoOffload turns bucket downloads on or off for a package repo.
+// SetRepoOffload turns bucket downloads on or off for a package repo (and a meta repo's releases).
 func (s *Store) SetRepoOffload(ctx context.Context, id int64, on bool) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE repos SET offload=$2 WHERE id=$1`, id, on)
+	tag, err := s.pool.Exec(ctx, `UPDATE repos SET offload=$2 WHERE id=$1 OR meta_id=$1`, id, on)
 	if err == nil && tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}

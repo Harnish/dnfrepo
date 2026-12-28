@@ -93,6 +93,17 @@ func (s *Service) Rebuild(ctx context.Context, slug string) error {
 	return s.rebuild(ctx, slug)
 }
 
+// Destroy deletes a repo's records, then its directory (packages and metadata), under the repo
+// lock. store.ErrBusy while its mirror syncs, store.ErrInChain while it is linked to a stage.
+func (s *Service) Destroy(ctx context.Context, repo store.Repo) error {
+	defer s.lock(repo.Slug)()
+	if err := s.Store.DeleteRepo(ctx, repo.ID); err != nil {
+		return err
+	}
+	s.stored() // the bucket may hold copies nothing needs any more
+	return os.RemoveAll(s.Publisher.RepoDir(repo.Slug))
+}
+
 func (s *Service) Upload(ctx context.Context, slug, filename string, r io.Reader, actor string) (store.Package, error) {
 	if !validPackageFilename(filename) {
 		return store.Package{}, ErrBadFilename
