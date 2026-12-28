@@ -5,6 +5,7 @@ import (
 	"context"
 	"dnfrepo/internal/aptindex"
 	"dnfrepo/internal/store"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -145,5 +146,41 @@ func TestKeepEndpointValidatesAndPurges(t *testing.T) {
 	}
 	if w := e.Do("PUT", "/api/repos/ghost/keep", `{"keep":1}`); w.Code != 404 {
 		t.Fatalf("unknown repo: %d", w.Code)
+	}
+}
+
+func TestPackageListNamesTheSource(t *testing.T) {
+	e, _ := pkgEnv(t)
+	ctx := context.Background()
+	e.Do("POST", "/api/repos", `{"slug":"dev","name":"Dev","mode":"public"}`)
+	const file = "hello-1.2.3-4.noarch.rpm"
+	rpm, _ := os.ReadFile("../rpmmeta/testdata/" + file)
+	if w := upload(e, "dev", file, rpm); w.Code != 201 {
+		t.Fatalf("upload: %d %s", w.Code, w.Body)
+	}
+	repo, err := e.St.RepoBySlug(ctx, "dev")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := func() string {
+		t.Helper()
+		var got []struct{ Source string }
+		if err := json.Unmarshal(e.Do("GET", "/api/repos/dev/packages", "").Body.Bytes(), &got); err != nil || len(got) != 1 {
+			t.Fatalf("list: %v %v", got, err)
+		}
+		return got[0].Source
+	}
+	if s := source(); s != "" {
+		t.Fatalf("hand upload has source %q", s)
+	}
+	e.St.AddAudit(ctx, repo.ID, "source:github:o/hello", "uploaded", file)
+	e.St.AddAudit(ctx, repo.ID, "source:github:o/other", "purged", file) // not an upload
+	if s := source(); s != "github:o/hello" {
+		t.Fatalf("source = %q", s)
+	}
+	// deleted and uploaded again by hand: the newest upload decides
+	e.St.AddAudit(ctx, repo.ID, "admin@x.org", "uploaded", file)
+	if s := source(); s != "" {
+		t.Fatalf("after hand upload source = %q", s)
 	}
 }

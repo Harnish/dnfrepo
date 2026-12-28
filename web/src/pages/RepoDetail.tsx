@@ -43,7 +43,9 @@ export default function RepoDetail() {
   const cache = isMirror && cacheFor === slug
   const scanOn = !!scanCfg?.packages
   const cols = (deb ? 9 : 8) + (cache ? 1 : 0) + (scanOn ? 1 : 0)
-  const shown = cache ? byLastPulled(pkgs) : pkgs
+  const source = params.get('source') // set by clicking a source's Spec: only its packages
+  const listed = source ? pkgs.filter((p) => p.source === source) : pkgs
+  const shown = cache ? byLastPulled(listed) : listed
   const pkgT = useTable(shown, (p, k) => k === 'version' ? (deb ? p.version : `${p.version}-${p.release}`) : p[k as keyof Pkg] as string | number,
     (p) => [p.name, p.version, p.release, p.arch, p.component, p.filename])
   const pkgPg = pkgT.pg
@@ -61,7 +63,7 @@ export default function RepoDetail() {
     ['access', 'Access'], ['retention', 'Retention'], ['scanning', 'Scanning'], ['activity', 'Activity'], ['pipeline', 'Pipeline'],
   ]
   const tab = tabs.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'packages'
-  const setTab = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); return n }, { replace: true })
+  const setTab = (k: string) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', k); n.delete('source'); return n }, { replace: true })
 
   const run = async (f: () => Promise<unknown>, ok = '') => {
     setErr(''); setMsg('')
@@ -141,7 +143,8 @@ export default function RepoDetail() {
       </nav>
 
       {tab === 'packages' && <>
-      {pkgs.length > 0 && <FilterBox {...pkgT.filter} />}
+      {source && <p>From <strong>{source}</strong>: {listed.length} package{listed.length === 1 ? '' : 's'}, {fmtSize(listed.reduce((n, p) => n + p.size, 0))} · <button type="button" onClick={() => setTab('packages')}>Show all packages</button></p>}
+      {listed.length > 0 && <FilterBox {...pkgT.filter} />}
       <table>
         <thead><tr><th /><SortTh k="name" label="Name" t={pkgT} /><SortTh k="version" label="Version" t={pkgT} /><SortTh k="arch" label="Arch" t={pkgT} />{deb && <SortTh k="component" label="Component" t={pkgT} />}<SortTh k="size" label="Size" t={pkgT} /><SortTh k="added_at" label="Added" t={pkgT} />{cache && <SortTh k="last_pulled" label="Last pulled" t={pkgT} />}{scanOn && <SortTh k="scan" label="Scan" t={pkgT} />}<SortTh k="filename" label="File" t={pkgT} /><th /></tr></thead>
         <tbody>
@@ -153,8 +156,8 @@ export default function RepoDetail() {
               <td><button onClick={() => confirm(`Delete ${p.filename}?`) && run(async () => { await api.deletePackage(slug, p.filename); await load() })}>Delete</button></td>
             </tr>
           ))}
-          {pkgs.length > 0 && pkgPg.total === 0 && <tr><td colSpan={cols} className="muted">No matches.</td></tr>}
-          {pkgs.length === 0 && <tr><td colSpan={cols} className="muted">{cache ? 'Nothing cached yet: packages are stored when a host first downloads them.' : 'No packages.'}</td></tr>}
+          {listed.length > 0 && pkgPg.total === 0 && <tr><td colSpan={cols} className="muted">No matches.</td></tr>}
+          {listed.length === 0 && <tr><td colSpan={cols} className="muted">{source ? 'No packages here from this source.' : cache ? 'Nothing cached yet: packages are stored when a host first downloads them.' : 'No packages.'}</td></tr>}
         </tbody>
       </table>
       <Pager {...pkgPg} />
@@ -178,7 +181,7 @@ export default function RepoDetail() {
         )}
         {first && isMirror && <span className="muted">{cache ? 'Packages are cached on first download.' : 'Packages arrive by sync.'}</span>}
         {!first && <span className="muted">Packages arrive here only by promotion.</span>}
-        {scanOn && pkgs.length > 0 && <button onClick={() => run(async () => { const r = await api.rescanRepo(slug); await load(); setMsg(`Queued ${r.queued} package(s) for scanning`) })}>Rescan all</button>}
+        {scanOn && !source && pkgs.length > 0 && <button onClick={() => run(async () => { const r = await api.rescanRepo(slug); await load(); setMsg(`Queued ${r.queued} package(s) for scanning`) })}>Rescan all</button>}
       </div>
       </>}
 
@@ -254,7 +257,8 @@ export default function RepoDetail() {
             <tbody>
               {srcPg.items.map((s) => (
                 <tr key={s.id}>
-                  <td>{s.kind}</td><td>{s.kind === 'github' ? <a href={`https://github.com/${s.spec}`} target="_blank" rel="noreferrer">{s.spec}</a> : s.spec || '—'}</td><td>{s.last_run ?? 'never'}</td>
+                  <td>{s.kind === 'github' ? <a href={`https://github.com/${s.spec}`} target="_blank" rel="noreferrer">{s.kind}</a> : s.kind}</td>
+                  <td>{s.spec ? <Link to={`?${new URLSearchParams({ tab: 'packages', source: `${s.kind}:${s.spec}` })}`} onClick={() => setSelected(new Set())}>{s.spec}</Link> : '—'}</td><td>{s.last_run ?? 'never'}</td>
                   <td>{s.last_status}{s.last_error && <span className="error"> {s.last_error}</span>}</td>
                   <td>
                     <button onClick={() => run(async () => { await api.runSource(s.id) }, 'Check started — refresh in a moment')}>Check now</button>{' '}

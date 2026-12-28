@@ -53,7 +53,7 @@ Metadata is rebuilt and signed before the response returns. Retention is applied
 
 ### List: `GET /api/repos/{slug}/packages`
 
-`200`: array of the objects above, each with `scan`: `pending`, `pass`, `fail`, `error`, or `""` when never scanned (always `""` while scanning is off).
+`200`: array of the objects above, each with `scan`: `pending`, `pass`, `fail`, `error`, or `""` when never scanned (always `""` while scanning is off), and `source`: `github:owner/name` or `plex` when a source of this repo brought it in, else `""`.
 
 ### Delete: `DELETE /api/repos/{slug}/packages/{filename}`
 

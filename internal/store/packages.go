@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -99,6 +100,29 @@ func (s *Store) ListAudit(ctx context.Context, repoID int64, limit int) ([]Audit
 			return nil, err
 		}
 		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// PackageSources maps filename to "kind[:spec]" for packages in repoID whose newest upload came
+// from a release source. The audit log is the record: sources upload as actor "source:<kind>[:<spec>]".
+func (s *Store) PackageSources(ctx context.Context, repoID int64) (map[string]string, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT ON (detail) detail, actor FROM audit_events
+		WHERE repo_id=$1 AND action='uploaded' ORDER BY detail, id DESC`, repoID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var file, actor string
+		if err := rows.Scan(&file, &actor); err != nil {
+			return nil, err
+		}
+		if src, ok := strings.CutPrefix(actor, "source:"); ok {
+			out[file] = src
+		}
 	}
 	return out, rows.Err()
 }

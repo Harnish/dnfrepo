@@ -14,7 +14,7 @@ export interface OffloadStatus { enabled: boolean; healthy: boolean; error: stri
 /** '' = never scanned. fail = the scanner reported findings; error = it could not run. */
 export type ScanStatus = '' | 'pending' | 'pass' | 'fail' | 'error'
 export interface ScanResult { digest: string; kind: 'package' | 'image'; image: string; status: ScanStatus; output: string; scanned_at: string | null }
-export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null; scan: ScanStatus }
+export interface Pkg { filename: string; name: string; version: string; release: string; arch: string; sha256: string; size: number; component?: string; added_at: string; last_pulled: string; origin_batch_id: number | null; scan: ScanStatus; source: string }
 export interface Source { id: number; kind: 'github' | 'plex'; spec: string; last_run: string | null; last_status: string; last_error: string }
 /** rate_limited: sources GitHub refused for too many requests. token: GITHUB_TOKEN is set. */
 export interface GitHubStatus { rate_limited: number; token: boolean }
