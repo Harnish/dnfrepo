@@ -154,6 +154,58 @@ Follow an upstream image tag, like a GitHub source follows releases. On the Regi
 
 Helm: `registry.enabled=true`, plus `registry.host` and `registry.hostPath` (or `existingClaim`). It adds the registry hostname to the Ingress.
 
+### Use with k3s
+
+k3s reads `/etc/rancher/k3s/registries.yaml` at startup. Create it on **every node** that runs pods, servers included, then restart k3s there one node at a time (`systemctl restart k3s`, or `k3s-agent` on agents). See the k3s docs for [private registries](https://docs.k3s.io/installation/private-registry) and the [embedded registry mirror](https://docs.k3s.io/installation/registry-mirror).
+
+**Pull your own images.** Public images need no setup: use `registry.example.org/team/app:tag` in the pod spec. For an image in `users` mode, create a repo user, grant it on the image's page, and give the pod a pull secret:
+
+```
+kubectl create secret docker-registry dnfrepo-pull --docker-server=registry.example.org \
+  --docker-username=k3s --docker-password=<repo user token>
+# pod spec:  imagePullSecrets: [{name: dnfrepo-pull}]
+```
+
+To give a whole node access instead, put the login in `registries.yaml`. The file then holds a token, so `chmod 600` it. Do not combine this with the mirror setup below (see the warning there).
+
+```yaml
+configs:
+  "registry.example.org":
+    auth:
+      username: k3s
+      password: <repo user token>
+```
+
+**Serve Docker Hub and other upstream images from dnfrepo.** Pod specs stay as they are (`image: alpine:3.20`); k3s asks dnfrepo first and falls back to the upstream registry when dnfrepo does not have the image.
+
+1. On the Registry page, *Add mirror* for each image and tag, and set the local name to the full upstream name: `docker.io/library/alpine`, `quay.io/prometheus/busybox`. The default local name leaves out the registry, and then images with the same path on two registries would be mixed up.
+2. On each node:
+
+```yaml
+mirrors:
+  docker.io:
+    endpoint: ["https://registry.example.org"]
+    rewrite:
+      "^(.*)$": "docker.io/$1"
+  quay.io:
+    endpoint: ["https://registry.example.org"]
+    rewrite:
+      "^(.*)$": "quay.io/$1"
+```
+
+- **Do not add a `configs` login for the mirror hostname.** k3s would send it for every image dnfrepo does not have, each one counts as a failed login, and a single fallback pull is enough to block that client address for 5 minutes. Keep mirrored images `public` (they can stay unlisted) or `ips`, and use pull secrets for private images.
+- Only images you added as mirrors are served; dnfrepo does not fetch others on demand. A mirrored tag can be up to 24 h behind upstream.
+- Pods pinned to a digest (`image@sha256:...`) only match if the mirror copies all CPU types. Otherwise they fall back to upstream.
+- If dnfrepo runs in the same cluster, do not host its own image, or the images it needs to start, only in dnfrepo.
+
+**Share images between nodes.** Set `embedded-registry: true` in `/etc/rancher/k3s/config.yaml` on the servers. Nodes then copy images from each other before asking dnfrepo or upstream, for every registry listed under `mirrors:`. Nodes must reach each other on TCP 5001 and 6443.
+
+- dnfrepo cannot push into it: the embedded registry is read-only. An image gets in when any node pulls it (from dnfrepo, for example), or when you load a `docker save` archive on a node: `k3s ctr -n k8s.io images import app.tar`. The archive's image name must use a registry listed under `mirrors:`.
+- Leave registries where you push over the same tag (such as `dev`) out of `mirrors:`, or deploy by SHA tag. A node can get an old copy of that tag from another node. k3s only exempts `latest`.
+- Any node can get any shared image without credentials, including private ones.
+
+If a pull fails, the pod event often shows only the last registry tried. The full story is in `/var/lib/rancher/k3s/agent/containerd/containerd.log` on that node.
+
 ## Security scanning
 
 dnfrepo runs your scanner as a command and records what it says; it has no built-in vulnerability database. Set `SCAN_COMMAND` for packages and/or `IMAGE_SCAN_COMMAND` for container images. The scanner CLI must be inside the container: build an image `FROM` dnfrepo that adds it, or mount it in. Pass its server URL and token through environment variables; dnfrepo never stores them. Helm: add these with `extraEnv` (commented example in `charts/dnfrepo/values.yaml`). API: [docs/api.md](docs/api.md#security-scanning); design: [docs/superpowers/specs/2026-12-01-security-scanning-design.md](docs/superpowers/specs/2026-12-01-security-scanning-design.md).
