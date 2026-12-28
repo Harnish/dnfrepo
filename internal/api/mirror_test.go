@@ -496,3 +496,43 @@ func TestDeleteCacheMirrorRebuildsAndClearsEntries(t *testing.T) {
 		t.Fatalf("rebuilt %v", rebuilt)
 	}
 }
+
+func TestRepoFileByURLAndAptImport(t *testing.T) {
+	e, _, _ := mirrorEnv(t)
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/x.repo":
+			fmt.Fprint(w, "[x]\nname=X\nbaseurl=https://h/$releasever/\n")
+		case "/x.sources":
+			fmt.Fprint(w, "Types: deb\nURIs: https://h/debian\nSuites: noble\nComponents: main\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer up.Close()
+	parse := func(ref, kind string, want int) string {
+		t.Helper()
+		b, _ := json.Marshal(map[string]string{"repo_file": ref, "kind": kind})
+		w := e.Do("POST", "/api/mirror/parse-repo", string(b))
+		if w.Code != want {
+			t.Fatalf("parse %s: %d %s", ref, w.Code, w.Body)
+		}
+		return w.Body.String()
+	}
+	if s := parse(up.URL+"/x.repo", "", 200); !strings.Contains(s, `"releasever"`) {
+		t.Fatal(s)
+	}
+	if s := parse(up.URL+"/x.sources", "deb", 200); !strings.Contains(s, `"suite":"noble"`) {
+		t.Fatal(s)
+	}
+	parse(up.URL+"/gone", "", 400)
+	parse(up.URL+"/x.repo", "deb", 400)
+	parse("ppa:", "deb", 400)
+
+	mkRepo(t, e, "dev", "")
+	putMirror(t, e, "dev", `{"repo_file":"`+up.URL+`/x.repo"}`, 400) // releasever missing
+	w := putMirror(t, e, "dev", `{"repo_file":"`+up.URL+`/x.repo","vars":{"releasever":"44"}}`, 200)
+	if !strings.Contains(w.Body.String(), `"upstream_url":"https://h/44/"`) {
+		t.Fatal(w.Body.String())
+	}
+}

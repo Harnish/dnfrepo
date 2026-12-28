@@ -233,7 +233,7 @@ IMAGE_SCAN_COMMAND='trivy image --input {file} --exit-code 1 --severity HIGH,CRI
 
 ## Mirror repos
 
-A mirror is an empty first-stage repo that copies an upstream dnf repo. Give it a base URL, or paste a `.repo` file and pick a section. Variables such as `$releasever` and `$basearch` are resolved once, when you save; a metalink or mirrorlist is resolved to its first URL then. Only the first `gpgkey` URL of a `.repo` section is used. Fedora example: one mirror per release and repo (for example `fedora-42` and `updates-42`), synced on the schedule you test against.
+A mirror is an empty first-stage repo that copies an upstream dnf repo. Give it a base URL, or a `.repo` file (its text or its URL) and pick a section. Variables such as `$releasever` and `$basearch` are resolved once, when you save; a metalink or mirrorlist is resolved to its first URL then. Only the first `gpgkey` URL of a `.repo` section is used. Fedora example: one mirror per release and repo (for example `fedora-42` and `updates-42`), synced on the schedule you test against.
 
 - **Filters:** architectures, include/exclude globs on package name, and keep-latest N versions.
 - **Schedule:** manual, daily, weekly or monthly, with a time and time zone. A schedule missed while the service was down runs once at startup. Sync now runs on demand.
@@ -260,6 +260,7 @@ Pick **deb (apt)** when creating a repo (API: `kind:"deb"`). A deb repo has one 
 - **Promotion:** a package can only be promoted into a deb stage that accepts its component and architecture (`all` always passes); otherwise the whole promotion is rejected with 409. Suite names may differ per stage.
 - **Retention:** per (name, arch) with dpkg version ordering.
 - **Mirrors:** a mirror of a Debian/Ubuntu suite takes the archive base URL, suite, components and architectures, and optionally an armored GPG key (with `require_signature`). It verifies `InRelease`, or `Release` plus `Release.gpg` (one valid signature from any key in the file suffices), and checks each index and package against the hashes in `Release`. Signed-by-this-server metadata replaces the upstream signatures, as for rpm mirrors.
+- **Import:** instead of typing those, give a deb822 `.sources` file (its text or its URL) or a PPA (`ppa:user/ppa-name`) and pick a suite; the form is filled in for you to check. For a PPA the key comes from Launchpad, and the suites are Ubuntu's supported releases, whether or not the PPA has packages for each. A `Signed-By` that is a file path cannot be read, so paste that key yourself. One-line `deb ...` entries are not supported.
 - **Metadata:** `Packages`, `Packages.gz`, `Release`, `Release.gpg` and `InRelease` are generated in pure Go and swapped atomically (`dists.<gen>/` plus a symlink). `Release` has no `Valid-Until`. Changing a repo's architectures affects only future uploads, promotions and indexing.
 - **Not supported:** `Sources`, `Contents`, `by-hash`, i18n translations, `.udeb`.
 

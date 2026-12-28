@@ -34,6 +34,8 @@ export interface Mirror {
   state: 'idle' | 'running'; last_run: string | null; last_status: string; last_error: string; next_run: string | null
 }
 export interface RepoSection { id: string; name: string; url_kind: string; variables: string[]; has_credentials: boolean }
+/** One suite a .sources file or PPA offers. key_file: a key path on the client that the server cannot read. */
+export interface AptSource { upstream_url: string; suite: string; components: string[]; arches: string[]; gpg_key: string; key_file: string }
 export interface Batch { id: number; started_at: string; finished_at: string | null; status: string; added: number; error: string }
 /** PUT body. Everything except credentials is replaced, so always send gpg_key, filters and schedule. */
 export interface MirrorInput {
@@ -102,7 +104,10 @@ export const api = {
   githubStatus: () => req<GitHubStatus>('GET', '/api/sources/github'),
   runSource: (id: number) => req<unknown>('POST', `/api/sources/${id}/run`),
 
-  parseRepo: (text: string) => req<{ sections: RepoSection[] }>('POST', '/api/mirror/parse-repo', { repo_file: text }),
+  /** ref: a .repo file's text, or its URL. */
+  parseRepo: (ref: string) => req<{ sections: RepoSection[] }>('POST', '/api/mirror/parse-repo', { repo_file: ref }),
+  /** ref: a .sources file's text, its URL, or ppa:user/name. */
+  parseApt: (ref: string) => req<{ sources: AptSource[] }>('POST', '/api/mirror/parse-repo', { repo_file: ref, kind: 'deb' }),
   mirror: (slug: string) => req<Mirror>('GET', `/api/repos/${e(slug)}/mirror`),
   putMirror: (slug: string, body: MirrorInput) => req<Mirror>('PUT', `/api/repos/${e(slug)}/mirror`, body),
   deleteMirror: (slug: string) => req<unknown>('DELETE', `/api/repos/${e(slug)}/mirror`),

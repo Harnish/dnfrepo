@@ -1,5 +1,5 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
-import { api, ApiError, Batch, Mirror, MirrorInput, MirrorMode, MirrorSchedule, RepoSection } from '../api'
+import { api, ApiError, AptSource, Batch, Mirror, MirrorInput, MirrorMode, MirrorSchedule, RepoSection } from '../api'
 import { dayName, describeSchedule } from '../schedule'
 import BatchTable from './BatchTable'
 
@@ -24,6 +24,8 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
   const [sections, setSections] = useState<RepoSection[]>([])
   const [sectionIDs, setSectionIDs] = useState<string[]>([]) // from a 400 when sections were not parsed here
   const [section, setSection] = useState('')
+  const [apt, setApt] = useState<AptSource[]>([]) // what an imported .sources file or PPA offers
+  const [aptPick, setAptPick] = useState(0)
   const [vars, setVars] = useState<Record<string, string>>({})
   const [varNames, setVarNames] = useState<string[]>([])
   const [user, setUser] = useState('')
@@ -81,6 +83,17 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
       setSections(r.sections); setSection(r.sections[0]?.id ?? '')
       setVarNames([])
     } catch (x) { setErr((x as Error).message) }
+  }
+
+  // deb: an import only fills in the form, so everything can be checked before saving
+  function pickApt(all: AptSource[], i: number) {
+    const s = all[i]
+    setApt(all); setAptPick(i); setUrl(s.upstream_url); setSuite(s.suite); setComponents(s.components.join(' '))
+    setArches((was) => s.arches.join(' ') || was || 'amd64'); setGpg(s.gpg_key); setReqSig(s.gpg_key !== '')
+  }
+  async function importApt() {
+    setErr(''); setMsg('')
+    try { pickApt((await api.parseApt(repoFile)).sources, 0); setMsg('Form filled in. Check it, then save.') } catch (x) { setApt([]); setErr((x as Error).message) }
   }
 
   async function save(ev: FormEvent) {
@@ -176,13 +189,27 @@ export default function MirrorPanel({ slug, deb = false, next, onChanged }: { sl
           <legend>Upstream</legend>
           {!deb && <div className="row">
             <label className="inline"><input type="radio" name="src" checked={src === 'url'} onChange={() => setSrc('url')} /> Repo URL</label>
-            <label className="inline"><input type="radio" name="src" checked={src === 'file'} onChange={() => setSrc('file')} /> Paste a .repo file</label>
+            <label className="inline"><input type="radio" name="src" checked={src === 'file'} onChange={() => setSrc('file')} /> .repo file</label>
           </div>}
+          {deb && <>
+            <label>Import from a .sources file, its URL, or a PPA (optional)
+              <textarea rows={3} value={repoFile} onChange={(e) => setRepoFile(e.target.value)} placeholder="ppa:user/ppa-name" />
+            </label>
+            <button type="button" onClick={importApt} disabled={!repoFile.trim()}>Fill in the form</button>
+            {apt.length > 1 && (
+              <label>Suite to mirror
+                <select value={aptPick} onChange={(e) => pickApt(apt, Number(e.target.value))}>
+                  {apt.map((s, i) => <option key={i} value={i}>{s.suite} ({s.upstream_url})</option>)}
+                </select>
+              </label>
+            )}
+            {apt[aptPick]?.key_file && <p className="muted">The file points to a key on the client (<code>{apt[aptPick].key_file}</code>). To verify signatures, paste that key under Signature.</p>}
+          </>}
           {src === 'url' || deb ? (
             <label>Upstream URL<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder={deb ? 'https://deb.debian.org/debian/' : 'https://pkgs.example.org/el9/x86_64/'} required /></label>
           ) : (
             <>
-              <label>.repo file<textarea rows={6} value={repoFile} onChange={(e) => setRepoFile(e.target.value)} required /></label>
+              <label>.repo file: paste its text or its URL<textarea rows={6} value={repoFile} onChange={(e) => setRepoFile(e.target.value)} placeholder="https://download.docker.com/linux/fedora/docker-ce.repo" required /></label>
               <button type="button" onClick={parse} disabled={!repoFile.trim()}>Read .repo file</button>
             </>
           )}

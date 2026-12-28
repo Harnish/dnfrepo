@@ -99,7 +99,9 @@ jq -n --rawfile f fedora.repo '{repo_file:$f}' |
   curl -fsS -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' -d @- "$BASE/api/mirror/parse-repo"
 ```
 
-`200 {"sections":[{"id":"fedora","name":"Fedora $releasever","url_kind":"metalink","variables":["basearch","releasever"],"has_credentials":false}]}`. `400` if no section has a baseurl/metalink/mirrorlist.
+`200 {"sections":[{"id":"fedora","name":"Fedora $releasever","url_kind":"metalink","variables":["basearch","releasever"],"has_credentials":false}]}`. `400` if no section has a baseurl/metalink/mirrorlist. `repo_file` may also be just the http(s) URL of the file, here and in the `PUT` below; the server fetches it.
+
+For apt, add `"kind":"deb"` and give a deb822 `.sources` file, its URL, or `ppa:user/ppa-name`: `200 {"sources":[{"upstream_url":"https://ppa.launchpadcontent.net/git-core/ppa/ubuntu/","suite":"noble","components":["main"],"arches":[],"gpg_key":"-----BEGIN PGP…","key_file":""}]}`, one entry per suite. Use one as the body of the `PUT` below (set `arches` when empty, and `require_signature`). `key_file` is a `Signed-By` path the server cannot read.
 
 ### Configure: `PUT /api/repos/{slug}/mirror`
 
@@ -115,7 +117,7 @@ jq -n --arg tok "$UPSTREAM_TOKEN" '{upstream_url:"https://pkgs.example.org/el9/x
 - PUT replaces every field except the credentials: an omitted `gpg_key`, filter or `schedule` is cleared. Omitting `token` keeps the stored one (this needs `SECRET_KEY`); `token:""` clears it; `clear_credentials:true` removes username and token. Only the first http(s) `gpgkey` URL of a `.repo` section is used.
 - `200`: the config (as GET). `400`: bad URL or schedule, `{"error","missing_vars":[...]}`, `{"error","sections":[ids]}` when a section must be chosen, credentials without `SECRET_KEY`, `require_signature` without a key. `409`: repo has packages or sources, or is a later stage.
 
-**Deb mirrors:** `PUT` on a deb repo takes `upstream_url` (the archive base, e.g. `https://deb.debian.org/debian/`), `suite` (required), `components` and `arches` (required, at least one real arch; they are also stored on the repo), plus the credential, `gpg_key`, `require_signature`, `include`, `exclude`, `keep_latest` and `schedule` fields above. `repo_file` is `400` for deb repos, and `suite`/`components` on an rpm repo are `400`. `GET` additionally returns `suite` and `components`. `parse-repo` stays rpm-only.
+**Deb mirrors:** `PUT` on a deb repo takes `upstream_url` (the archive base, e.g. `https://deb.debian.org/debian/`), `suite` (required), `components` and `arches` (required, at least one real arch; they are also stored on the repo), plus the credential, `gpg_key`, `require_signature`, `include`, `exclude`, `keep_latest` and `schedule` fields above. `repo_file` is `400` for deb repos (read it with `parse-repo` first), and `suite`/`components` on an rpm repo are `400`. `GET` additionally returns `suite` and `components`.
 
 ### Read / remove: `GET`, `DELETE /api/repos/{slug}/mirror`
 

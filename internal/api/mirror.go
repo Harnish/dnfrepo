@@ -117,15 +117,42 @@ func httpURL(u string) bool {
 	return err == nil && (p.Scheme == "http" || p.Scheme == "https") && p.Host != "" && p.User == nil
 }
 
+func (a *Mirrors) aptSources(ctx context.Context, s string) ([]mirror.AptSource, error) {
+	if mirror.IsPPA(s) {
+		return mirror.ResolvePPA(ctx, a.client(), s)
+	}
+	text, err := mirror.RepoText(ctx, a.client(), s)
+	if err != nil {
+		return nil, err
+	}
+	return mirror.ParseAptSources(text)
+}
+
 func (a *Mirrors) Routes(mux *http.ServeMux) {
+	// repo_file is the file's text or its URL; for kind "deb" also ppa:user/name.
 	mux.HandleFunc("POST /api/mirror/parse-repo", func(w http.ResponseWriter, r *http.Request) {
 		var in struct {
 			RepoFile string `json:"repo_file"`
+			Kind     string `json:"kind"`
 		}
 		if !decode(w, r, &in) {
 			return
 		}
-		secs, err := mirror.ParseRepoFile(in.RepoFile)
+		if in.Kind == store.KindDeb {
+			srcs, err := a.aptSources(r.Context(), in.RepoFile)
+			if err != nil {
+				errJSON(w, 400, err.Error())
+				return
+			}
+			writeJSON(w, 200, map[string]any{"sources": srcs})
+			return
+		}
+		text, err := mirror.RepoText(r.Context(), a.client(), in.RepoFile)
+		if err != nil {
+			errJSON(w, 400, err.Error())
+			return
+		}
+		secs, err := mirror.ParseRepoFile(text)
 		if err != nil {
 			errJSON(w, 400, err.Error())
 			return
@@ -300,7 +327,12 @@ func (a *Mirrors) put(w http.ResponseWriter, r *http.Request) {
 	// upstream URL, gpgkey URL and credentials from the URL or the chosen .repo section
 	rawURL, kind, rawKey, user, pass, requireSig := in.UpstreamURL, "baseurl", "", "", "", in.RequireSignature
 	if in.RepoFile != "" {
-		secs, err := mirror.ParseRepoFile(in.RepoFile)
+		text, err := mirror.RepoText(ctx, a.client(), in.RepoFile)
+		if err != nil {
+			errJSON(w, 400, err.Error())
+			return
+		}
+		secs, err := mirror.ParseRepoFile(text)
 		if err != nil {
 			errJSON(w, 400, err.Error())
 			return
