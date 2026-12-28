@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react'
 import { api, download, repoFileWithToken, Repo, RepoUser } from '../api'
+import Archived from './Archived'
 
 export default function Users() {
   const [users, setUsers] = useState<RepoUser[]>([])
@@ -46,17 +47,17 @@ export default function Users() {
         </div>
       )}
       <table>
-        <thead><tr><th>Name</th><th>Status</th><th /></tr></thead>
+        <thead><tr><th>Name</th><th /></tr></thead>
         <tbody>
-          {users.map((u) => (
+          {users.filter((u) => !u.revoked).map((u) => (
             <tr key={u.id}>
               <td>{u.name}</td>
-              <td>{u.revoked ? <span className="badge ips">revoked</span> : 'active'}</td>
-              <td>{!u.revoked && <button onClick={async () => { await api.revokeRepoUser(u.id); load() }}>Revoke</button>}</td>
+              <td><button onClick={async () => { await api.revokeRepoUser(u.id); load() }}>Revoke</button></td>
             </tr>
           ))}
         </tbody>
       </table>
+      <Archived rows={users.filter((u) => u.revoked)} />
       <form className="card" onSubmit={create}>
         <h2>New user</h2>
         <div className="row">

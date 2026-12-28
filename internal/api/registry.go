@@ -327,7 +327,7 @@ func (a *RegistryAPI) Routes(mux *http.ServeMux) {
 		id, tok, err := a.Store.CreatePushToken(r.Context(), in.Name, a.Actor(r))
 		switch {
 		case errors.Is(err, store.ErrExists):
-			errJSON(w, 409, "token name exists")
+			errJSON(w, 409, "that name is already used, possibly by an archived token")
 		case err != nil:
 			errJSON(w, 400, err.Error())
 		default:

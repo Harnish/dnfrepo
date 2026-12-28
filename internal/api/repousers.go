@@ -32,7 +32,7 @@ func (a *RepoUsers) Routes(mux *http.ServeMux) {
 		id, tok, err := a.Store.CreateRepoUser(r.Context(), in.Name)
 		switch {
 		case errors.Is(err, store.ErrExists):
-			errJSON(w, 409, "user exists")
+			errJSON(w, 409, "that name is already used, possibly by an archived user")
 		case err != nil:
 			errJSON(w, 400, err.Error())
 		default:
