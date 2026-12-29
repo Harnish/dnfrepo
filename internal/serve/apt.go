@@ -12,8 +12,8 @@ import (
 )
 
 var (
-	debRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]*\.deb$`)
-	aptSeg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]*$`)
+	debRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~^-]*\.deb$`)
+	aptSeg = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~^-]*$`)
 )
 
 // aptFile serves a deb repo: dists/<suite>/... (through the dists symlink, regular files only) and

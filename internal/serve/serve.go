@@ -34,8 +34,8 @@ type Deps struct {
 }
 
 var (
-	rpmRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]*\.rpm$`)
-	repodataRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]*$`)
+	rpmRe      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~^-]*\.rpm$`)
+	repodataRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~^-]*$`)
 )
 
 // Handler serves GET /r/{slug}/..., behind the repo's access guard, and GET /gpg.key.

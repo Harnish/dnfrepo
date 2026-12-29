@@ -29,7 +29,7 @@ var (
 	ErrBadChecksum   = errors.New("staged file does not match its recorded checksum/size")
 )
 
-var filenameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~-]*\.rpm$`)
+var filenameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+~^-]*\.rpm$`)
 
 // ValidFilename reports whether name is an acceptable rpm file name (no path).
 func ValidFilename(name string) bool { return filenameRe.MatchString(name) }

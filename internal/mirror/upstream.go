@@ -73,7 +73,7 @@ func (u *Upstream) fetch(ctx context.Context, href string, max int64) ([]byte, e
 
 // Whitelisted characters only: no %, \, :, ?, #, so no escapes, schemes,
 // queries or Windows separators; segments are checked for . and .. below.
-var hrefRe = regexp.MustCompile(`^[A-Za-z0-9._+~-]+(/[A-Za-z0-9._+~-]+)*$`)
+var hrefRe = regexp.MustCompile(`^[A-Za-z0-9._+~^-]+(/[A-Za-z0-9._+~^-]+)*$`)
 
 func safeHref(href string) bool {
 	if !hrefRe.MatchString(href) {
@@ -154,7 +154,7 @@ func (u *Upstream) Packages(ctx context.Context) ([]UpstreamPkg, error) {
 }
 
 // repodataName is a safe file name directly under repodata/.
-var repodataName = regexp.MustCompile(`^repodata/([A-Za-z0-9][A-Za-z0-9._+~-]*)$`)
+var repodataName = regexp.MustCompile(`^repodata/([A-Za-z0-9][A-Za-z0-9._+~^-]*)$`)
 
 // FetchRepodata copies upstream's verified repodata into dir for a cache repo: repomd.xml
 // (signature checked as in Packages) and every data file it lists, each checked against its
